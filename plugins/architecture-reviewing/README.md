@@ -40,7 +40,7 @@ claude plugin install architecture-reviewing@himmeltala-claude-plugins -s projec
 
 - `frontend-design`（官方）：管视觉、排版、审美；本插件管代码结构与可维护性。
 - `code-simplifier`、`code-review`：通用代码质量审查；本插件只管边界、数据流、状态、组合与可测试性。
-- `comment-trimming`：管注释；与本插件不重叠。
+- `comment-conventions`：管注释；与本插件不重叠。
 
 ## 扩展
 
