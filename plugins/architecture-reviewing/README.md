@@ -1,4 +1,4 @@
-# architecture-guarding
+# architecture-reviewing
 
 团队代码架构规范插件：管复杂度，让代码随需求可预测地演进。
 
@@ -16,13 +16,13 @@
 ## 安装
 
 ```bash
-claude plugin install architecture-guarding@himmeltala-claude-plugins
+claude plugin install architecture-reviewing@himmeltala-claude-plugins
 ```
 
 只想在部分项目里启用时，在该项目目录下加 `-s project` 装到项目级：
 
 ```bash
-claude plugin install architecture-guarding@himmeltala-claude-plugins -s project
+claude plugin install architecture-reviewing@himmeltala-claude-plugins -s project
 ```
 
 市场源地址与更新方式见仓库根目录的 `README.md`。
@@ -33,8 +33,8 @@ claude plugin install architecture-guarding@himmeltala-claude-plugins -s project
 
 - 说“这个模块该怎么分层”“依赖方向怎么定”“要不要抽象”：走 `software-architecture` 的总判据
 - 说“组件太大了怎么拆”“状态放哪合适”“前端目录怎么分”“请求层怎么收”：走 `frontend-architecture`
-- `/architecture-guarding:software-architecture`：显式过一遍通用判据
-- `/architecture-guarding:frontend-architecture`：显式过一遍前端判据
+- `/architecture-reviewing:software-architecture`：显式过一遍通用判据
+- `/architecture-reviewing:frontend-architecture`：显式过一遍前端判据
 
 ## 与相邻插件的边界
 
