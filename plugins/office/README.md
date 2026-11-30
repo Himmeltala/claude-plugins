@@ -1,0 +1,50 @@
+# office
+
+Word 与 Excel 通用 MCP。提供基础接口，避免每次为写文档重写脚本；特殊排版与数据规则仍由 AI 按需写脚本。
+
+## 依赖
+
+- Python 3.9 及以上（本机 3.13）
+- python-docx 1.2.0
+- openpyxl 3.1.5
+- Pillow（保留 xlsx 图片时需要）
+
+不依赖官方 mcp SDK，协议层用标准库手写。安装插件前先确认依赖：
+
+```bash
+python3 -c "import docx, openpyxl, PIL; print('ok')"
+```
+
+## 安装
+
+```bash
+claude plugin install office@himmeltala-claude-plugins
+```
+
+## 工具
+
+| 工具 | 用途 |
+| --- | --- |
+| `word_inspect` | 查看 docx 结构：样式、标题大纲、表格、节、页眉页脚、属性 |
+| `word_create` | 新建 docx：封面、标题、段落、列表、表格、代码、图片、目录 |
+| `word_markdown` | Markdown 转 docx |
+| `word_fill_placeholders` | 替换正文、表格、页眉页脚中的占位符 |
+| `word_fill_table` | 按序号或表头定位表格，替换或追加数据行 |
+| `excel_inspect` | 查看 xlsx 结构：sheet、维度、合并、列宽、样例行 |
+| `excel_read` | 按区域或表头读取数据，默认 5 行 |
+| `excel_create` | 新建工作簿，含表头样式、列宽、冻结、筛选、合并 |
+| `excel_write_rows` | 按模板表头写数据行，保留原型样式与行高 |
+| `excel_write_range` | 从锚点写二维数组，只写值 |
+
+## Skills
+
+- `word-documents`：Word 任务选工具、读取授权、输出路径与边界。
+- `excel-workbooks`：Excel 任务选工具、读取授权、数据规则与丢失检查。
+
+## 安全约定
+
+- 读取默认取 3 到 5 条样本，全量读取需用户明确同意。
+- 覆盖已有文件前生成 `.bak`，写入采用同目录临时文件加原子替换。
+- 含形状、文本框或 VBA 的 xlsx 默认拒写；`force_loss` 才允许丢失。
+- 不支持 `.doc`、`.xls`、`.xlsm`、PPT、PDF。
+- 模板深度定制（清正文续写、自动编号、修订记录表、复杂页眉页脚）写专用脚本。

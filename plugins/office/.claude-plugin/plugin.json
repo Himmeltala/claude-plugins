@@ -1,0 +1,8 @@
+{
+  "name": "office",
+  "version": "0.1.0",
+  "description": "Word 与 Excel 通用 MCP：结构检查、整篇生成、模板填充、局部写入。",
+  "author": {"name": "Himmeltala"},
+  "keywords": ["office", "word", "docx", "excel", "xlsx", "mcp"],
+  "license": "UNLICENSED"
+}

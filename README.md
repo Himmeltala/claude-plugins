@@ -7,6 +7,7 @@
 | `writing-conventions` | 中文写作：用词、标点符号、语序符合中文；禁符号代字与翻译腔，中英混排加空格 |
 | `architecture-reviewing` | 代码架构：边界、单向数据流、状态归属、组合与抽象时机、质量约束前置；前端部分框架无关 |
 | `session-naming` | 会话标题：在后台按对话内容重新概括并经钩子回填；用户 `/rename` 过的会话自动停手 |
+| `office` | Word 与 Excel 通用 MCP：结构检查、整篇生成、Markdown 转 docx、占位符与表格填充、Excel 模板写行与局部写入；特殊排版仍写脚本 |
 
 ## 安装
 
@@ -19,6 +20,7 @@ claude plugin install comment-conventions@himmeltala-claude-plugins
 claude plugin install writing-conventions@himmeltala-claude-plugins
 claude plugin install architecture-reviewing@himmeltala-claude-plugins
 claude plugin install session-naming@himmeltala-claude-plugins
+claude plugin install office@himmeltala-claude-plugins
 ```
 
 只想在部分项目里启用时，在该项目目录下加 `-s project` 装到项目级：

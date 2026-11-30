@@ -1,0 +1,47 @@
+---
+name: word-documents
+description: 用 MCP 生成或修改 Word 文档：检查结构、整篇生成、Markdown 转 docx、占位符填充、表格填充。触发词：Word、docx、文档、手册、报告、说明书、通知、模板填充。
+---
+
+# Word 文档
+
+用 `office` MCP 处理 docx。基础排版交给工具，特殊模板排版写专用脚本。
+
+## 读取规则
+
+- 读取正文前先取得用户授权，说明用途。
+- 默认只用 `word_inspect` 看结构，不传 `include_text`。
+- 需要正文时传 `include_text: true`，`max_paragraphs` 取 3 到 5 条样本；要更多先说明并再次确认。
+- 表格样例 `max_table_rows` 保持 5 以内。
+
+## 输出位置
+
+交付物写到 `~/docs/<项目名称>/<日期>/<文件名>.docx`。日期用当天，格式 `YYYY-MM-DD`；目录不存在先建。MCP 只接收路径，不判断项目归属。
+
+## 选工具
+
+| 任务 | 工具 |
+| --- | --- |
+| 先看模板或已有文档 | `word_inspect` |
+| 从零生成整篇 | `word_create` |
+| 已有 Markdown | `word_markdown` |
+| 模板换文字 | `word_fill_placeholders` |
+| 模板换表格数据 | `word_fill_table` |
+
+流程：先 `word_inspect` 看模板；按任务选写入工具；写完再 `word_inspect` 读回验证。
+
+常用块类型见 `word_create`：`cover`、`heading`、`paragraph`、`list`、`table`、`code`、`image`、`page_break`、`toc`。标题不自动编号，需要编号时写进文本。
+
+## 基础接口边界
+
+以下超出基础接口，写专用 python-docx 脚本，并向用户说明原因：
+
+- 打开公司模板、清空正文后续写，延续模板编号与目录书签。
+- 封面 Logo、多级自动编号、修订记录表、复杂页眉页脚。
+- 文本框、脚注、域代码计算。
+
+目录是 TOC 域，Word 首次打开会提示更新。图片必须本地存在。
+
+## 验证
+
+写入后读回，报告生成路径、段落数、表格数、图片数与替换次数。失败原样报告错误，不静默改业务规则。

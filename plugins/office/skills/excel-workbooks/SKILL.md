@@ -1,0 +1,43 @@
+---
+name: excel-workbooks
+description: 用 MCP 处理 Excel 工作簿：检查结构、读取样本、新建、按模板写行、局部写区域。触发词：Excel、xlsx、表格、模板、测试用例表、数据导出。
+---
+
+# Excel 工作簿
+
+用 `office` MCP 处理 xlsx。只做基础读写，数据口径由用户决定。
+
+## 读取规则
+
+- 读取数据前先取得用户授权，说明用途。
+- `excel_inspect` 默认只看 5 行，`excel_read` 默认 5 行。
+- 全量读取需用户明确同意后放大 `limit`；只取需要的列与区域。
+- 使用 `excel_inspect` 先确认 sheet、表头行、合并区域与原型行。
+
+## 输出位置
+
+交付物写到 `~/docs/<项目名称>/<日期>/<文件名>.xlsx`。日期用当天，格式 `YYYY-MM-DD`；目录不存在先建。
+
+## 选工具
+
+| 任务 | 工具 |
+| --- | --- |
+| 看结构、表头与样例行 | `excel_inspect` |
+| 按表头或区域取数 | `excel_read` |
+| 新建工作簿 | `excel_create` |
+| 按模板写数据行 | `excel_write_rows` |
+| 局部回填、单格修改 | `excel_write_range` |
+
+流程：`excel_inspect` 确认表头行与原型行；`excel_write_rows` 写入；再用 `excel_inspect` 与 `excel_read` 读回验证。
+
+## 数据规则
+
+- 重复、空值、类型混杂只报告，不自行去重、合并或取第一条。
+- 表头重复、列缺失、行宽不足按工具返回的错误或 `warnings` 原样报告。
+- 原地写默认生成 `.bak`；不要关闭 `backup`，除非用户明确要求。
+- 长编码、前导零用 `as_text: true`，避免变科学计数法。
+- 含形状、文本框或 VBA 的工作簿，工具默认拒写。先报告对象类型与数量，用户同意后再传 `force_loss: true`，并在结果里说明丢失项。
+
+## 验证
+
+写入后读回，报告行数、表头行、`.bak` 路径与 `warnings`。失败原样报告，不改数据口径。

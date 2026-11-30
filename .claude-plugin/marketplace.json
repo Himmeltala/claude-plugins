@@ -87,6 +87,23 @@
         "naming"
       ],
       "source": "./plugins/session-naming"
+    },
+    {
+      "name": "office",
+      "description": "Word 与 Excel 通用 MCP：结构检查、整篇生成、Markdown 转 docx、占位符与表格填充、Excel 模板写行与局部写入；只提供基础接口，特殊排版仍写脚本。",
+      "author": {
+        "name": "Himmeltala"
+      },
+      "category": "documents",
+      "keywords": [
+        "office",
+        "word",
+        "docx",
+        "excel",
+        "xlsx",
+        "mcp"
+      ],
+      "source": "./plugins/office"
     }
   ]
 }
