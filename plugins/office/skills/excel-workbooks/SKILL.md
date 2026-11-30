@@ -5,7 +5,7 @@ description: 用 MCP 处理 Excel 工作簿：检查结构、读取样本、新�
 
 # Excel 工作簿
 
-用 `office` MCP 处理 xlsx。只做基础读写，数据口径由用户决定。
+用 `docs` MCP 处理 xlsx。只做基础读写，数据口径由用户决定。
 
 ## 读取规则
 

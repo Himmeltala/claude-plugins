@@ -18,7 +18,7 @@ except ImportError as exc:
     word_tools = None
     _IMPORT_ERRORS.append(f"word: {exc}")
 
-SERVER_INFO = {"name": "office", "version": "0.1.0"}
+SERVER_INFO = {"name": "docs", "version": "0.1.0"}
 DEFAULT_PROTOCOL = "2024-11-05"
 
 

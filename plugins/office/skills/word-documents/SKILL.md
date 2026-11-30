@@ -5,7 +5,7 @@ description: 用 MCP 生成或修改 Word 文档：检查结构、整篇生成�
 
 # Word 文档
 
-用 `office` MCP 处理 docx。基础排版交给工具，特殊模板排版写专用脚本。
+用 `docs` MCP 处理 docx。基础排版交给工具，特殊模板排版写专用脚本。
 
 ## 读取规则
 
