@@ -48,6 +48,10 @@ class TestConfig(unittest.TestCase):
         with self.assertRaises(common.ToolError):
             common.resolve_host("nope", {"hosts": {}})
 
+    def test_decode_windows_gbk_output(self):
+        self.assertEqual(common.decode_output("中文错误".encode("gb18030")), "中文错误")
+        self.assertEqual(common.decode_output("utf8".encode("utf-8")), "utf8")
+
 
 class TestBuilders(unittest.TestCase):
     def setUp(self):

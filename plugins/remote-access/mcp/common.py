@@ -128,6 +128,21 @@ def truncate(text: str, limit: int = OUTPUT_LIMIT) -> str:
     return text[:limit] + f"\n...[已截断，原始长度 {len(text)} 字符]"
 
 
+def decode_output(data) -> str:
+    if data is None:
+        return ""
+    if isinstance(data, str):
+        return data
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        # Windows cmd 默认按 GBK/GB18030 输出中文
+        try:
+            return data.decode("gb18030")
+        except UnicodeDecodeError:
+            return data.decode("utf-8", "replace")
+
+
 def run_command(argv, timeout: int = DEFAULT_TIMEOUT, env=None) -> ExecResult:
     if not argv:
         raise ToolError("命令不能为空")
@@ -139,27 +154,21 @@ def run_command(argv, timeout: int = DEFAULT_TIMEOUT, env=None) -> ExecResult:
         completed = subprocess.run(
             list(argv),
             capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
             timeout=timeout,
             env=merged_env,
             stdin=subprocess.DEVNULL,
         )
     except subprocess.TimeoutExpired as exc:
         duration = int((time.monotonic() - started) * 1000)
-        stdout = exc.stdout.decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
-        stderr = exc.stderr.decode("utf-8", "replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
-        raise ToolError(
-            f"命令超时（{timeout} 秒）：{truncate(stdout + stderr)}"
-        ) from exc
+        output = decode_output(exc.stdout) + decode_output(exc.stderr)
+        raise ToolError(f"命令超时（{timeout} 秒）：{truncate(output)}") from exc
     except FileNotFoundError as exc:
         raise ToolError(f"命令不存在：{argv[0]}") from exc
     duration = int((time.monotonic() - started) * 1000)
     return ExecResult(
         exit_code=completed.returncode,
-        stdout=truncate(completed.stdout or ""),
-        stderr=truncate(completed.stderr or ""),
+        stdout=truncate(decode_output(completed.stdout)),
+        stderr=truncate(decode_output(completed.stderr)),
         duration_ms=duration,
     )
 
