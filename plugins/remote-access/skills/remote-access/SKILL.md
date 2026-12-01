@@ -1,0 +1,113 @@
+---
+name: remote-access
+description: 连接 Linux 与 Windows 远程主机：SSH 执行命令、SCP 传文件、Windows 无 SSH 时 SMB 传文件、端口探测与 RDP 连接提示。触发词：远程连接、SSH、SCP、SMB、Windows 远程、远程命令、传文件、RDP、端口探测、服务器登录。
+---
+
+# 远程连接
+
+用 `remote` MCP 的固定工具，不每次现拼 SSH、SCP、smbclient 命令。
+
+## 先看主机表
+
+先调 `remote_hosts`，确认别名、系统、端口、传输方式。没有目标别名时，按下面格式补配置，再重试；不要临时猜账号密码。
+
+配置文件：`~/.config/claude-remote/hosts.json`，权限 600。
+
+```json
+{
+  "hosts": {
+    "win185": {
+      "os": "windows",
+      "host": "11.1.1.185",
+      "port": 22,
+      "user": "administrator",
+      "password": "${ENV:WIN185_PASSWORD}",
+      "shell": "cmd",
+      "smb_share": "C$",
+      "transport": "auto",
+      "strict_host_key": false
+    }
+  }
+}
+```
+
+- `password` 可写明文，也可写 `${ENV:VAR}`；优先用环境变量。
+- 公钥登录写 `key_path`，可省略 `password`。
+- `transport`：`auto`、`ssh`、`smb`。命令只走 SSH；文件在 Windows 上可回退 SMB。
+- `shell`：`cmd` 或 `powershell`。
+
+## 选工具
+
+| 要做什么 | 工具 |
+| --- | --- |
+| 看已配置主机 | `remote_hosts` |
+| 看 22/445/3389/5985 通不通 | `remote_probe` |
+| 执行命令 | `remote_exec` |
+| 上传文件 | `remote_upload` |
+| 下载文件 | `remote_download` |
+| 列目录 | `remote_list` |
+
+## 命令
+
+Linux：
+
+```json
+{"alias": "linux01", "command": "systemctl status nginx --no-pager"}
+```
+
+Windows cmd：
+
+```json
+{"alias": "win185", "command": "dir C:\\app"}
+```
+
+Windows PowerShell：
+
+```json
+{"alias": "win185", "command": "Get-Service | Where-Object Status -eq 'Running'", "shell": "powershell"}
+```
+
+- 默认超时 30 秒，最大 600 秒。
+- 退出码、stdout、stderr 原样返回；不要只看 stdout。
+- 删除、关机、重启、格式化、覆盖系统文件前先向用户确认。
+
+## 传文件
+
+```json
+{"alias": "linux01", "local": "/tmp/app.jar", "remote": "/opt/app/app.jar"}
+{"alias": "win185", "local": "/tmp/a.txt", "remote": "C:\\Users\\Administrator\\Desktop\\a.txt"}
+{"alias": "win185", "remote": "C:\\logs\\app.log", "local": "/tmp/app.log"}
+```
+
+- 下载默认不覆盖本地文件，需要覆盖传 `"overwrite": true`。
+- Windows 有 SSH 时走 SCP；没有 SSH 且配置了 `smb_share` 时走 SMB。
+- SMB 上传不支持目录，目录先打包。
+- SMB 路径：`C:\Users\a.txt` 自动映射共享 `C$` 与路径 `Users/a.txt`；配置 `smb_share` 后可写共享相对路径。
+
+## RDP
+
+`remote_probe` 看到 3389 开放后，给用户连接命令：
+
+```text
+Windows：mstsc /v:11.1.1.185
+Linux：xfreerdp /v:11.1.1.185 /u:administrator /p:<密码> /f
+```
+
+MCP 不操作图形桌面，只做端口探测与命令提示。
+
+## Windows 没有 SSH
+
+`remote_exec` 报“Windows 主机未开启 OpenSSH”时，按 `references/windows-openssh.md` 让用户在 Windows 桌面里启用 sshd、放行 22 端口，再重试。不要在 SMB 上找命令执行替代方案。
+
+## 排障顺序
+
+1. `remote_probe` 看端口。
+2. 命令失败看退出码与 stderr；SSH 255 多为网络、端口、账号或主机指纹问题。
+3. SMB 失败看共享名、账号权限、路径映射。
+4. 密码错误不重试轰炸账号；让用户核对或改用密钥。
+
+## 安全
+
+- 不把密码写进仓库、日志、命令参数或回复。
+- `remote_hosts` 与工具结果不回显密码。
+- 主机指纹默认 `accept-new`；高安全环境在配置里设 `strict_host_key: true`。

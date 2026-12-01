@@ -104,6 +104,24 @@
         "mcp"
       ],
       "source": "./plugins/office"
+    },
+    {
+      "name": "remote-access",
+      "description": "Linux 与 Windows 远程连接 MCP：SSH 执行命令、SCP/SMB 文件传输、端口探测与 RDP 提示；密码不回显，Windows 无 SSH 时文件可回退 SMB。",
+      "author": {
+        "name": "Himmeltala"
+      },
+      "category": "operations",
+      "keywords": [
+        "ssh",
+        "scp",
+        "smb",
+        "rdp",
+        "windows",
+        "linux",
+        "mcp"
+      ],
+      "source": "./plugins/remote-access"
     }
   ]
 }
