@@ -20,7 +20,10 @@ const TOOL_NAMES = [
 ]
 
 function startServer() {
-  const child = spawn(process.execPath, [SERVER], { stdio: ['pipe', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [SERVER], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, DB_CONNECTIONS: '', DB_CONFIG_FILE: '' },
+  })
   let buffer = ''
   const waiters = []
 
@@ -67,7 +70,7 @@ test('initialize reports plugin version and tools list', async () => {
       params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '0' } },
     })
     assert.equal(init.result.serverInfo.name, 'db')
-    assert.equal(init.result.serverInfo.version, '0.2.3')
+    assert.equal(init.result.serverInfo.version, '0.2.4')
 
     const listing = await server.request({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
     assert.deepEqual(listing.result.tools.map((tool) => tool.name).sort(), TOOL_NAMES)
@@ -108,15 +111,100 @@ test('java bridge self-test passes', () => {
   assert.match(result.stdout, /self-test OK/)
 })
 
-test('db_query without connection info returns a tool error result', async () => {
+let nextId = 10
+
+async function callTool(server, name, args) {
+  return server.request({
+    jsonrpc: '2.0',
+    id: nextId++,
+    method: 'tools/call',
+    params: { name, arguments: args },
+  })
+}
+
+function textOf(response) {
+  return response.result.content[0].text
+}
+
+function payloadOf(response) {
+  return JSON.parse(textOf(response))
+}
+
+function withTimeout(promise, ms = 2000) {
+  let timer
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('等待响应超时')), ms)
+  })
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
+}
+
+const CONNECTION_TOOLS = [
+  'db_ping',
+  'db_query',
+  'db_execute',
+  'db_list_tables',
+  'db_describe_table',
+  'db_list_schemas',
+]
+
+for (const name of CONNECTION_TOOLS) {
+  test(`${name} reaches connection resolution`, async () => {
+    const server = startServer()
+    try {
+      const args = name === 'db_query' || name === 'db_execute'
+        ? { sql: 'select 1' }
+        : name === 'db_describe_table' ? { table: 't' } : {}
+      const response = await callTool(server, name, args)
+      assert.equal(response.result.isError, true)
+      assert.match(textOf(response), /缺少连接信息/)
+    } finally {
+      close(server)
+    }
+  })
+}
+
+test('connection registry supports add, list and remove', async () => {
   const server = startServer()
   try {
-    const response = await server.request({
-      jsonrpc: '2.0', id: 4, method: 'tools/call',
-      params: { name: 'db_query', arguments: { sql: 'select 1' } },
+    let response = await callTool(server, 'db_list_connections', {})
+    assert.deepEqual(payloadOf(response), [])
+
+    response = await callTool(server, 'db_add_connection', {
+      name: 'dev', host: '127.0.0.1', port: 3306, database: 'app', user: 'u',
     })
-    assert.equal(response.result.isError, true)
-    assert.match(response.result.content[0].text, /缺少连接信息/)
+    assert.equal(payloadOf(response).ok, true)
+
+    response = await callTool(server, 'db_list_connections', {})
+    const listed = payloadOf(response)
+    assert.equal(listed.length, 1)
+    assert.equal(listed[0].name, 'dev')
+    assert.equal(listed[0].source, 'memory')
+
+    response = await callTool(server, 'db_remove_connection', { name: 'dev' })
+    assert.equal(payloadOf(response).ok, true)
+    response = await callTool(server, 'db_list_connections', {})
+    assert.deepEqual(payloadOf(response), [])
+  } finally {
+    close(server)
+  }
+})
+
+test('cancelled queued request produces no response', async () => {
+  const server = startServer()
+  try {
+    server.sendRaw(JSON.stringify({
+      jsonrpc: '2.0',
+      method: 'notifications/cancelled',
+      params: { requestId: 77 },
+    }))
+    server.sendRaw(JSON.stringify({
+      jsonrpc: '2.0', id: 77, method: 'tools/call',
+      params: { name: 'db_query', arguments: { sql: 'select 1' } },
+    }))
+    const response = server.next()
+    server.sendRaw(JSON.stringify({ jsonrpc: '2.0', id: 78, method: 'tools/list' }))
+    const result = await withTimeout(response)
+    assert.equal(result.id, 78)
   } finally {
     close(server)
   }

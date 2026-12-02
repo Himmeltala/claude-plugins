@@ -93,22 +93,49 @@ if (DRIVER_CLASSPATH.length === 0) {
   console.error('警告：未在 ~/.m2 找到 JDBC 驱动，可用 DB_JDBC_CLASSPATH 指定')
 }
 
-function runCli(req) {
+const activeCalls = new Map()
+const canceledRequests = new Set()
+
+function runCli(req, requestKey) {
   return new Promise((resolve, reject) => {
     const cp = [CLI_JAR, ...DRIVER_CLASSPATH].join(path.delimiter)
     const child = spawn('java', ['-cp', cp, 'DbCli'], { stdio: ['pipe', 'pipe', 'pipe'] })
+    if (requestKey) activeCalls.set(requestKey, child)
     let out = ''
     let err = ''
-    const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('数据库调用超时 120s')) }, 120000)
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL')
+      reject(new Error('数据库调用超时 120s'))
+    }, 120000)
     child.stdout.on('data', (d) => { out += d.toString() })
     child.stderr.on('data', (d) => { err += d.toString() })
-    child.on('error', (e) => { clearTimeout(timer); reject(e) })
+    child.on('error', (e) => {
+      clearTimeout(timer)
+      if (requestKey) activeCalls.delete(requestKey)
+      reject(e)
+    })
     child.on('close', () => {
       clearTimeout(timer)
+      if (requestKey) activeCalls.delete(requestKey)
+      if (requestKey && canceledRequests.delete(requestKey)) {
+        const error = new Error('请求已取消')
+        error.cancelled = true
+        reject(error)
+        return
+      }
       try { resolve(JSON.parse(out)) } catch { reject(new Error(err || out || 'DbCli 无输出')) }
     })
     child.stdin.end(JSON.stringify(req))
   })
+}
+
+function cancelRequest(params) {
+  const requestId = params && params.requestId
+  if (requestId === undefined || requestId === null) return
+  const key = String(requestId)
+  canceledRequests.add(key)
+  const child = activeCalls.get(key)
+  if (child) child.kill('SIGKILL')
 }
 
 // 会话内注册的连接，仅存在内存，不落盘；MCP 进程重启即失效。
@@ -133,7 +160,7 @@ function resolvePassword(payload) {
   return { ...payload, password: v }
 }
 
-async function call(action, args = {}) {
+async function call(action, args = {}, requestKey) {
   const cfg = args.connection ? (allConnections()[args.connection] ?? null) : inlineConnection(args)
   if (cfg === null) {
     throw new Error(`连接不存在：${args.connection}；已注册：${Object.keys(allConnections()).join(', ') || '无'}`)
@@ -142,7 +169,7 @@ async function call(action, args = {}) {
   delete payload.connection
   delete payload.cookie
   delete payload.passwordEnv
-  const res = await runCli(payload)
+  const res = await runCli(payload, requestKey)
   if (!res.ok) throw new Error(res.error || '数据库执行失败')
   return res
 }
@@ -231,7 +258,7 @@ const tools = [
   },
 ]
 
-async function runTool(name, args) {
+async function runTool(name, args, requestKey) {
   if (name === 'db_list_connections') {
     const envConns = loadConnections()
     const conns = allConnections()
@@ -255,12 +282,12 @@ async function runTool(name, args) {
     if (!runtimeConns.delete(args.name)) throw new Error('内存中没有该连接：' + args.name)
     return { ok: true, name: args.name }
   }
-  if (name === 'db_ping') return call('ping', args)
-  if (name === 'db_query') return call('query', { ...args, maxRows: args.maxRows || 200 })
-  if (name === 'db_execute') return call('execute', args)
-  if (name === 'db_list_tables') return call('list_tables', args)
-  if (name === 'db_describe_table') return call('describe_table', args)
-  if (name === 'db_list_schemas') return call('list_schemas', args)
+  if (name === 'db_ping') return call('ping', args, requestKey)
+  if (name === 'db_query') return call('query', { ...args, maxRows: args.maxRows || 200 }, requestKey)
+  if (name === 'db_execute') return call('execute', args, requestKey)
+  if (name === 'db_list_tables') return call('list_tables', args, requestKey)
+  if (name === 'db_describe_table') return call('describe_table', args, requestKey)
+  if (name === 'db_list_schemas') return call('list_schemas', args, requestKey)
   throw new Error('未知工具：' + name)
 }
 
@@ -270,15 +297,10 @@ function sendToolResult(id, text, isError = false) {
   sendMsg({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text }], isError } })
 }
 
-async function handleLine(line) {
-  let msg
-  try {
-    msg = JSON.parse(line)
-  } catch {
-    sendMsg({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'JSON 解析失败' } })
-    return
-  }
+async function handleMessage(msg) {
   if (msg.id === undefined) return
+  const key = String(msg.id)
+  if (canceledRequests.delete(key)) return
   try {
     if (msg.method === 'initialize') {
       const protocolVersion = (msg.params && msg.params.protocolVersion) || '2024-11-05'
@@ -288,9 +310,10 @@ async function handleLine(line) {
     } else if (msg.method === 'tools/call') {
       const { name, arguments: args = {} } = msg.params || {}
       try {
-        const result = await runTool(name, args)
+        const result = await runTool(name, args, key)
         sendToolResult(msg.id, typeof result === 'string' ? result : JSON.stringify(result, null, 2))
       } catch (e) {
+        if (e && e.cancelled) return
         sendToolResult(msg.id, e.message || '工具执行失败', true)
       }
     } else if (msg.method === 'ping') {
@@ -313,7 +336,18 @@ process.stdin.on('data', (chunk) => {
     const line = buffer.slice(0, idx).trim()
     buffer = buffer.slice(idx + 1)
     if (!line) continue
-    queue = queue.then(() => handleLine(line)).catch((e) => {
+    let msg
+    try {
+      msg = JSON.parse(line)
+    } catch {
+      sendMsg({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'JSON 解析失败' } })
+      continue
+    }
+    if (msg.method === 'notifications/cancelled') {
+      cancelRequest(msg.params)
+      continue
+    }
+    queue = queue.then(() => handleMessage(msg)).catch((e) => {
       console.error('请求处理失败：' + (e && e.message ? e.message : e))
     })
   }

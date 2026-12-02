@@ -30,6 +30,7 @@ claude plugin install database@himmeltala-claude-plugins
 - MySQL 默认 `sslMode=PREFERRED`，优先 TLS，服务器不支持时回退明文；强制 TLS 用 `sslMode=REQUIRED`。
 - 每次调用新建连接，只执行一条语句并自动提交；不跨调用保留事务，多语句原子操作不在本工具范围。
 - 启动时检查 `java`、`DbCli.jar` 与 JDBC 驱动；缺 `java` 或 jar 直接退出，缺驱动在 stderr 警告。
+- 请求串行执行；长查询可发 MCP `notifications/cancelled` 终止对应 Java 子进程。
 
 ## 实现
 
@@ -44,9 +45,19 @@ claude plugin install database@himmeltala-claude-plugins
 
 ```bash
 cd plugins/database
-javac -encoding UTF-8 -d /tmp/dbcli-build tools/DbCli.java tests/DbCliTest.java
-jar --create --file tools/DbCli.jar -C /tmp/dbcli-build .
+build=$(mktemp -d)
+javac -encoding UTF-8 -d "$build" tools/DbCli.java tests/DbCliTest.java
+jar --create --file tools/DbCli.jar -C "$build" .
+rm -rf "$build"
 java -cp tools/DbCli.jar DbCliTest
 ```
 
 `DbCliTest` 只测 URL 拼接、JSON 解析、值归一化，不连数据库。协议与工具入口用 `node --test tests/db-server.test.mjs` 验证。
+
+真实数据库集成测试只读，不写数据；未设置 `DB_TEST_HOST` 时自动跳过：
+
+```bash
+DB_TEST_TYPE=mysql DB_TEST_HOST=127.0.0.1 DB_TEST_PORT=3306 \
+DB_TEST_DATABASE=app DB_TEST_USER=user DB_TEST_PASSWORD=*** \
+node tests/db-integration.mjs
+```

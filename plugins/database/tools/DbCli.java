@@ -10,7 +10,7 @@ import java.util.*;
  *
  * @author zhengrenfu
  * @since 2026-11-27
- * @version 0.2.3
+ * @version 0.2.4
  */
 public class DbCli {
     static final int MAX_ROWS_LIMIT = 5000;
