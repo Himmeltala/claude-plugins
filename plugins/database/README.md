@@ -44,7 +44,7 @@ claude plugin install database@himmeltala-claude-plugins
 
 ```bash
 cd plugins/database
-javac -encoding UTF-8 -d /tmp/dbcli-build tools/DbCli.java tools/DbCliTest.java
+javac -encoding UTF-8 -d /tmp/dbcli-build tools/DbCli.java tests/DbCliTest.java
 jar --create --file tools/DbCli.jar -C /tmp/dbcli-build .
 java -cp tools/DbCli.jar DbCliTest
 ```
