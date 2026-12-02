@@ -1,11 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const SERVER = path.join(HERE, '..', 'mcp', 'db-server.mjs')
+const JAR = path.join(HERE, '..', 'tools', 'DbCli.jar')
 const TOOL_NAMES = [
   'db_add_connection',
   'db_describe_table',
@@ -66,7 +67,7 @@ test('initialize reports plugin version and tools list', async () => {
       params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '0' } },
     })
     assert.equal(init.result.serverInfo.name, 'db')
-    assert.equal(init.result.serverInfo.version, '0.2.1')
+    assert.equal(init.result.serverInfo.version, '0.2.2')
 
     const listing = await server.request({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
     assert.deepEqual(listing.result.tools.map((tool) => tool.name).sort(), TOOL_NAMES)
@@ -99,6 +100,12 @@ test('unknown tool returns a tool error result', async () => {
   } finally {
     close(server)
   }
+})
+
+test('java bridge self-test passes', () => {
+  const result = spawnSync('java', ['-cp', JAR, 'DbCliTest'], { encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr || result.stdout)
+  assert.match(result.stdout, /self-test OK/)
 })
 
 test('db_query without connection info returns a tool error result', async () => {

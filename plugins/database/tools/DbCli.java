@@ -10,9 +10,24 @@ import java.util.*;
  *
  * @author zhengrenfu
  * @since 2026-11-27
- * @version 0.2.1
+ * @version 0.2.2
  */
 public class DbCli {
+    static final int MAX_ROWS_LIMIT = 5000;
+
+    static String buildUrl(Map<String, Object> req) {
+        String url = str(req.get("url"), null);
+        if (url != null) return url;
+        String type = str(req.get("type"), "mysql");
+        if ("xugu".equalsIgnoreCase(type)) {
+            return "jdbc:xugu://" + str(req.get("host"), "127.0.0.1") + ":" + str(req.get("port"), "5138")
+                    + "/" + str(req.get("database"), "") + "?char_set=utf8";
+        }
+        return "jdbc:mysql://" + str(req.get("host"), "127.0.0.1") + ":" + str(req.get("port"), "3306")
+                + "/" + str(req.get("database"), "")
+                + "?sslMode=PREFERRED&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8";
+    }
+
     public static void main(String[] args) throws Exception {
         String input = new String(System.in.readAllBytes(), "UTF-8");
         Map<String, Object> out = new LinkedHashMap<>();
@@ -26,17 +41,7 @@ public class DbCli {
             } catch (Throwable ignored) {}
 
             String type = str(req.get("type"), "mysql");
-            String url = str(req.get("url"), null);
-            if (url == null) {
-                if ("xugu".equalsIgnoreCase(type)) {
-                    url = "jdbc:xugu://" + str(req.get("host"), "127.0.0.1") + ":" + str(req.get("port"), "5138")
-                            + "/" + str(req.get("database"), "") + "?char_set=utf8";
-                } else {
-                    url = "jdbc:mysql://" + str(req.get("host"), "127.0.0.1") + ":" + str(req.get("port"), "3306")
-                            + "/" + str(req.get("database"), "")
-                            + "?sslMode=PREFERRED&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8";
-                }
-            }
+            String url = buildUrl(req);
             String user = str(req.get("user"), "");
             String password = str(req.get("password"), "");
             String action = str(req.get("action"), "");
@@ -111,7 +116,7 @@ public class DbCli {
                         throw new IllegalArgumentException("未知 action：" + action);
                 }
             }
-        } catch (Throwable e) {
+        } catch (Exception e) {
             out.clear();
             out.put("ok", false);
             out.put("error", e.getClass().getSimpleName() + ": " + e.getMessage());
@@ -123,9 +128,14 @@ public class DbCli {
     static void runSql(Connection conn, Map<String, Object> req, Map<String, Object> out, boolean queryOnly) throws SQLException {
         String sql = str(req.get("sql"), null);
         if (sql == null || sql.trim().isEmpty()) throw new IllegalArgumentException("sql 不能为空");
-        try {
-            conn.setReadOnly(queryOnly);
-        } catch (SQLException ignored) {}
+        if (queryOnly) {
+            boolean enforced = false;
+            try {
+                conn.setReadOnly(true);
+                enforced = true;
+            } catch (SQLException ignored) {}
+            out.put("readOnlyEnforced", enforced);
+        }
         List<Object> params = (List<Object>) req.get("params");
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             if (params != null) {
@@ -155,6 +165,9 @@ public class DbCli {
         for (int i = 1; i <= n; i++) cols.add(md.getColumnLabel(i));
         int maxRows = intVal(req.get("maxRows"), 200);
         if (maxRows < 0) maxRows = 200;
+        if (maxRows > MAX_ROWS_LIMIT) {
+            throw new IllegalArgumentException("maxRows 上限为 " + MAX_ROWS_LIMIT + "，请分页");
+        }
         List<Object> rows = new ArrayList<>();
         boolean truncated = false;
         while (rs.next()) {
@@ -187,7 +200,13 @@ public class DbCli {
 
     /** 极简 JSON 解析/序列化，避免额外依赖。 */
     static class Json {
-        static Object parse(String s) { return new P(s).value(); }
+        static Object parse(String s) {
+            P p = new P(s);
+            Object value = p.value();
+            p.ws();
+            if (p.i != s.length()) throw new IllegalArgumentException("JSON 尾部有多余内容");
+            return value;
+        }
         static String stringify(Object o) {
             if (o == null) return "null";
             if (o instanceof String) return quote((String) o);
@@ -245,10 +264,17 @@ public class DbCli {
                 Map<String, Object> m = new LinkedHashMap<>();
                 i++; ws();
                 if (i < s.length() && s.charAt(i) == '}') { i++; return m; }
+                if (i >= s.length()) throw new IllegalArgumentException("JSON 对象未闭合");
                 while (i < s.length()) {
-                    ws(); String k = str(); ws(); i++; ws(); m.put(k, value()); ws();
+                    ws();
+                    if (i >= s.length() || s.charAt(i) != '"') throw new IllegalArgumentException("JSON 对象的键必须是字符串");
+                    String k = str(); ws();
+                    if (i >= s.length() || s.charAt(i) != ':') throw new IllegalArgumentException("JSON 对象缺少冒号");
+                    i++; ws(); m.put(k, value()); ws();
+                    if (i >= s.length()) throw new IllegalArgumentException("JSON 对象未闭合");
                     char c = s.charAt(i++);
                     if (c == '}') break;
+                    if (c != ',') throw new IllegalArgumentException("JSON 对象分隔符错误");
                 }
                 return m;
             }
@@ -256,35 +282,47 @@ public class DbCli {
                 List<Object> a = new ArrayList<>();
                 i++; ws();
                 if (i < s.length() && s.charAt(i) == ']') { i++; return a; }
+                if (i >= s.length()) throw new IllegalArgumentException("JSON 数组未闭合");
                 while (i < s.length()) {
                     a.add(value()); ws();
+                    if (i >= s.length()) throw new IllegalArgumentException("JSON 数组未闭合");
                     char c = s.charAt(i++);
                     if (c == ']') break;
+                    if (c != ',') throw new IllegalArgumentException("JSON 数组分隔符错误");
                 }
                 return a;
             }
             String str() {
                 StringBuilder b = new StringBuilder(); i++;
+                boolean closed = false;
                 while (i < s.length()) {
                     char c = s.charAt(i++);
-                    if (c == '"') break;
+                    if (c == '"') { closed = true; break; }
                     if (c == '\\') {
+                        if (i >= s.length()) throw new IllegalArgumentException("JSON 转义不完整");
                         char e = s.charAt(i++);
                         switch (e) {
                             case 'n': b.append('\n'); break;
                             case 'r': b.append('\r'); break;
                             case 't': b.append('\t'); break;
-                            case 'u': b.append((char) Integer.parseInt(s.substring(i, i + 4), 16)); i += 4; break;
+                            case 'u':
+                                if (i + 4 > s.length()) throw new IllegalArgumentException("JSON unicode 转义不完整");
+                                b.append((char) Integer.parseInt(s.substring(i, i + 4), 16));
+                                i += 4;
+                                break;
                             default: b.append(e);
                         }
                     } else b.append(c);
                 }
+                if (!closed) throw new IllegalArgumentException("JSON 字符串未闭合");
                 return b.toString();
             }
             Object num() {
                 int st = i;
                 while (i < s.length() && "-+0123456789.eE".indexOf(s.charAt(i)) >= 0) i++;
                 String n = s.substring(st, i);
+                if (n.isEmpty()) throw new IllegalArgumentException("JSON 数字为空");
+                if (n.startsWith("+")) throw new IllegalArgumentException("JSON 数字不能以 + 开头");
                 if (n.contains(".") || n.contains("e") || n.contains("E")) return Double.parseDouble(n);
                 return Long.parseLong(n);
             }

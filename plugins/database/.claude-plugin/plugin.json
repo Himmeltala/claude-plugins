@@ -1,6 +1,6 @@
 {
   "name": "database",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "MySQL 与虚谷数据库 MCP：查询、建表/改表、列表、字段、schema 查看，连接通过环境变量配置。",
   "author": {
     "name": "Himmeltala"

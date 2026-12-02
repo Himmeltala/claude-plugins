@@ -44,9 +44,10 @@ MCP 服务名 `db`，工具前缀 `db_`。连接信息随调用传，不依赖�
 3. 只读优先：`db_query` / `db_list_tables` / `db_describe_table`
 4. 写操作前先 `SELECT` 确认影响范围；`db_execute` 执行 DDL/DML
 5. 大表查询带 `WHERE` 与 `maxRows`，不要全表拉取
-6. 返回 `truncated: true` 表示还有未取完的行，按 `maxRows` 分页继续
+6. 返回 `truncated: true` 表示还有未取完的行，按 `maxRows` 分页继续；`maxRows` 上限 5000
+7. `readOnlyEnforced: false` 表示驱动未确认只读设置，此时只靠 `executeQuery` 拦截写入
 
-`db_query` 不接受 DML/DDL，写入统一走 `db_execute`。`db_execute` 每次只执行一条语句，自动提交；需要事务时在 SQL 里显式 `START TRANSACTION` 并自行提交或回滚。
+`db_query` 不接受 DML/DDL，写入统一走 `db_execute`。每次调用新建连接，只执行一条语句并自动提交；不跨调用保留事务，多语句原子操作不在本工具范围。
 
 ## 安全
 

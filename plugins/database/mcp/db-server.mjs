@@ -190,7 +190,12 @@ const tools = [
     description: '执行查询 SQL，返回列名与行数据（默认最多 200 行）',
     inputSchema: {
       type: 'object',
-      properties: { ...connProps, sql: { type: 'string' }, params: { type: 'array' }, maxRows: { type: 'number' } },
+      properties: {
+        ...connProps,
+        sql: { type: 'string' },
+        params: { type: 'array' },
+        maxRows: { type: 'number', description: '返回行数上限，默认 200，最大 5000' },
+      },
       required: ['sql'],
     },
   },

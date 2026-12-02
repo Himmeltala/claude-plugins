@@ -25,9 +25,10 @@ MySQL 与虚谷数据库 MCP + Skill，避免每次临时写连接脚本。
 ## 行为
 
 - `db_query` 只执行返回结果集的语句（SELECT、SHOW、EXPLAIN 等）；DML/DDL 用 `db_execute`。
-- 结果超过 `maxRows` 时返回 `truncated: true`，按页继续取。
+- 结果超过 `maxRows` 时返回 `truncated: true`，按页继续取；`maxRows` 上限 5000，超出直接报错。
+- `db_query` 返回 `readOnlyEnforced`；为 false 时驱动未确认只读设置，只靠 `executeQuery` 拦截写入。
 - MySQL 默认 `sslMode=PREFERRED`，优先 TLS，服务器不支持时回退明文；强制 TLS 用 `sslMode=REQUIRED`。
-- `db_execute` 每次一条语句，自动提交；需要事务时在 SQL 内显式控制。
+- 每次调用新建连接，只执行一条语句并自动提交；不跨调用保留事务，多语句原子操作不在本工具范围。
 - 启动时检查 `java`、`DbCli.jar` 与 JDBC 驱动；缺 `java` 或 jar 直接退出，缺驱动在 stderr 警告。
 
 ## 实现
@@ -43,6 +44,9 @@ MySQL 与虚谷数据库 MCP + Skill，避免每次临时写连接脚本。
 
 ```bash
 cd plugins/database
-javac -encoding UTF-8 -d /tmp/dbcli-build tools/DbCli.java
+javac -encoding UTF-8 -d /tmp/dbcli-build tools/DbCli.java tools/DbCliTest.java
 jar --create --file tools/DbCli.jar -C /tmp/dbcli-build .
+java -cp tools/DbCli.jar DbCliTest
 ```
+
+`DbCliTest` 只测 URL 拼接、JSON 解析、值归一化，不连数据库。协议与工具入口用 `node --test tests/db-server.test.mjs` 验证。
