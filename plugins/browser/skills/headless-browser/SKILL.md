@@ -63,6 +63,30 @@ MCP 服务名 `chromium`，工具前缀 `browser_`。一个 MCP 服务共用一�
 - 需要主动开页签用 `browser_new_page`，传 `url` 并默认切换过去；`switch: false` 只建不切。
 - 真实点击只支持主页面，活动 frame 是 iframe 时先 `browser_frame main`。
 
+## 点击与操作验证
+
+- `browser_click` 返回 `matches`（候选数）与 `matched`（标签、文本、href、class），点错元素能立刻发现；多个候选用 `index` 选。
+- 操作后要等结果，传 `expectText` 或 `expectSelector`，超时返回 `expectFound: false`，不必再单独 eval。
+- `target="_blank"` 链接自动真实点击；加 `switchNewTab: true` 直接切到新页签。
+- `browser_type` 同样支持 `expectText`、`expectSelector`。
+
+## 页签管理
+
+- `browser_target` 支持 `close`、`closeOthers`、`attach { latest: true }`、`attach { urlContains }`。
+- 关闭当前页签会自动切到剩余页签；没有剩余页面时提示先 `browser_new_page`。
+
+## 登录态复用
+
+- `browser_launch({ storage })` 启动后直接载入登录态。
+- `browser_close({ instanceId, saveStorage })` 关闭前保存登录态。
+- `browser_info` 查看插件版本、Chromium 与 tesseract 路径、端口、实例摘要。
+
+## 查找与元素 OCR
+
+- `browser_find` 按选择器返回候选元素摘要，支持 `deep`。
+- `browser_ocr` 截取元素并 OCR，一次拿到文本，支持 `deep`、`lang`、`psm`。
+- `browser_text` 超过 `maxChars`（默认 20000）时截断并标注总字符数。
+
 ## 定位策略
 
 - 优先稳定 `selector`（id、name、data-*、语义 class）

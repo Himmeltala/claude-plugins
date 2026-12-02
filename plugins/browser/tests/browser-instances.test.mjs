@@ -717,3 +717,104 @@ test('browser_new_page 新建并切换', { skip: !hasChromium }, async (t) => {
   assert.ok(targets.length >= 2)
   await srv.call('browser_close', { all: true })
 })
+
+test('点击返回命中详情，支持 index、expect 与自动切新页签', { skip: !hasChromium }, async (t) => {
+  const srv = await startServer(t)
+  const httpPort = await startHttp(t, (req, res) => {
+    res.setHeader('content-type', 'text/html; charset=utf-8')
+    if (req.url === '/one') { res.end('<p>page-one</p>'); return }
+    if (req.url === '/two') { res.end('<p>page-two</p>'); return }
+    res.end('<a href="/one" target="_blank">链接一</a><a href="/two" target="_blank">链接二</a><button onclick="this.textContent=\'已点击\'">按钮</button>')
+  })
+  const a = await srv.call('browser_launch', {})
+  await srv.call('browser_navigate', { instanceId: a.instanceId, url: `http://127.0.0.1:${httpPort}/` })
+  const btn = await srv.call('browser_click', { instanceId: a.instanceId, text: '按钮', expectText: '已点击', expectTimeoutMs: 2000 })
+  assert.equal(btn.expectFound, true)
+  assert.equal(btn.matches, 1)
+  assert.equal(btn.matched.tag, 'BUTTON')
+  const link = await srv.call('browser_click', { instanceId: a.instanceId, selector: 'a', index: 1, switchNewTab: true })
+  assert.equal(link.matches, 2)
+  assert.match(link.matched.href, /\/two$/)
+  assert.equal(link.switched, true)
+  assert.match(await srv.call('browser_eval', { instanceId: a.instanceId, expression: 'document.body.innerText' }), /page-two/)
+  await srv.call('browser_close', { all: true })
+})
+
+test('页签可关闭、关闭当前自动切换、closeOthers 与 attach latest', { skip: !hasChromium }, async (t) => {
+  const srv = await startServer(t)
+  const httpPort = await startHttp(t, (req, res) => {
+    res.setHeader('content-type', 'text/html; charset=utf-8')
+    res.end(`<p>${req.url}</p>`)
+  })
+  const a = await srv.call('browser_launch', {})
+  await srv.call('browser_new_page', { instanceId: a.instanceId, url: `http://127.0.0.1:${httpPort}/p1` })
+  await srv.call('browser_new_page', { instanceId: a.instanceId, url: `http://127.0.0.1:${httpPort}/p2` })
+  const latest = await srv.call('browser_target', { instanceId: a.instanceId, action: 'attach', latest: true })
+  assert.match(latest.url, /\/p1$/)
+  const closed = await srv.call('browser_target', { instanceId: a.instanceId, action: 'close' })
+  assert.ok(closed.switchedTo)
+  assert.match(await srv.call('browser_eval', { instanceId: a.instanceId, expression: 'location.pathname' }), /p2/)
+
+  await srv.call('browser_new_page', { instanceId: a.instanceId, url: `http://127.0.0.1:${httpPort}/p3` })
+  const others = await srv.call('browser_target', { instanceId: a.instanceId, action: 'closeOthers' })
+  assert.ok(others.closed.length >= 1)
+  const targets = await srv.call('browser_target', { instanceId: a.instanceId, action: 'list' })
+  assert.equal(targets.length, 1)
+  await srv.call('browser_close', { all: true })
+})
+
+test('登录态可保存并在新实例载入，browser_info 可查环境', { skip: !hasChromium }, async (t) => {
+  const srv = await startServer(t)
+  const httpPort = await startHttp(t, (req, res) => {
+    res.setHeader('content-type', 'text/html; charset=utf-8')
+    res.end('<p>storage-page</p>')
+  })
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'browser-login-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const storagePath = path.join(dir, 'login.json')
+
+  const info = await srv.call('browser_info', {})
+  assert.ok(info.version)
+  assert.equal(info.chromiumExists, true)
+
+  const a = await srv.call('browser_launch', {})
+  await srv.call('browser_navigate', { instanceId: a.instanceId, url: `http://127.0.0.1:${httpPort}/` })
+  await srv.call('browser_eval', { instanceId: a.instanceId, expression: "localStorage.setItem('k','persist'); document.cookie='c=1;path=/' " })
+  await srv.call('browser_close', { instanceId: a.instanceId, saveStorage: storagePath })
+  assert.ok(fs.existsSync(storagePath))
+
+  const b = await srv.call('browser_launch', { storage: storagePath })
+  assert.equal(b.storage?.ok, true)
+  assert.equal(await srv.call('browser_eval', { instanceId: b.instanceId, expression: "localStorage.getItem('k')" }), 'persist')
+  assert.match(await srv.call('browser_eval', { instanceId: b.instanceId, expression: 'document.cookie' }), /c=1/)
+  await srv.call('browser_close', { all: true })
+})
+
+test('Shadow DOM 等待、查找、文本截断与元素 OCR', { skip: !hasChromium }, async (t) => {
+  const srv = await startServer(t)
+  const httpPort = await startHttp(t, (req, res) => {
+    res.setHeader('content-type', 'text/html; charset=utf-8')
+    res.end(`<div id="host"></div><script>
+      const root = document.getElementById('host').attachShadow({ mode: 'open' });
+      root.innerHTML = '<div id="t">shadow 文本</div><button style="font-size:40px;padding:12px 24px">OCR BTN</button>';
+    </script>`)
+  })
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'browser-ocr-el-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const a = await srv.call('browser_launch', {})
+  const { instanceId } = a
+  await srv.call('browser_navigate', { instanceId, url: `http://127.0.0.1:${httpPort}/` })
+  assert.equal((await srv.call('browser_wait_for', { instanceId, text: 'shadow 文本', deep: true, timeoutMs: 2000 })).ok, true)
+  const found = await srv.call('browser_find', { instanceId, selector: 'button', deep: true })
+  assert.equal(found.total, 1)
+  assert.match(found.elements[0].text, /OCR BTN/)
+
+  await srv.call('browser_eval', { instanceId, expression: "const p=document.createElement('pre'); p.textContent='x'.repeat(30000); document.body.appendChild(p); 'ok'" })
+  const long = await srv.call('browser_text', { instanceId, maxChars: 100 })
+  assert.match(long, /已截断：共 30000 字符/)
+
+  const ocr = await srv.call('browser_ocr', { instanceId, selector: 'button', deep: true, lang: 'eng', psm: 6, path: path.join(dir, 'btn.png') })
+  assert.match(ocr.text, /OCR/)
+  assert.ok(fs.statSync(ocr.path).size > 0)
+  await srv.call('browser_close', { all: true })
+})

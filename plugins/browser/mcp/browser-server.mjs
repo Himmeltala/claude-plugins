@@ -11,6 +11,7 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import net from 'node:net'
+import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
@@ -518,7 +519,11 @@ async function launchInstance(args = {}) {
     if (gen !== generation) throw new Error('浏览器已重启，请重新调用 browser_launch')
     instances.set(inst.id, inst)
     sessionOwner.set(inst.sessionId, inst)
-    return { ok: true, instanceId: inst.id, port, width, height }
+    let storage = null
+    if (args.storage) {
+      try { storage = await loadStorage(inst, args.storage) } catch (e) { storage = { ok: false, error: e.message } }
+    }
+    return { ok: true, instanceId: inst.id, port, width, height, ...(storage ? { storage } : {}) }
   } catch (e) {
     if (browserContextId) {
       try { await disposeBrowserContext(browserContextId) } catch {}
@@ -560,6 +565,14 @@ async function closeInstance(inst) {
 
 async function closeTool(args = {}) {
   const ids = [...instances.keys()]
+  if (args.saveStorage) {
+    if (args.all) throw new Error('saveStorage 需要指定单个实例')
+    const id = resolveInstanceId(ids, args.instanceId)
+    const inst = instances.get(id)
+    const saved = await saveStorage(inst, args.saveStorage)
+    await closeInstance(inst)
+    return { ok: true, closed: [id], saved: saved.path }
+  }
   if (args.all) {
     for (const id of ids) {
       const inst = instances.get(id)
@@ -735,12 +748,12 @@ async function loadStorage(inst, file, url = null, timeoutMs = DEFAULT_NAV_TIMEO
   }
 }
 
-async function waitForText(inst, text, timeoutMs = DEFAULT_TIMEOUT_MS) {
+async function waitForText(inst, text, timeoutMs = DEFAULT_TIMEOUT_MS, deep = false) {
   const end = Date.now() + timeoutMs
   while (Date.now() < end) {
-    const t = await evalJs(inst, 'document.body ? document.body.innerText : ""')
+    const t = await evalJs(inst, deep ? deepTextExpr() : 'document.body ? document.body.innerText : ""')
     if (t && t.includes(text)) return true
-    await sleep(500)
+    await sleep(deep ? 300 : 500)
   }
   return false
 }
@@ -766,10 +779,10 @@ async function waitForState(inst, selector, state, timeoutMs = DEFAULT_TIMEOUT_M
   return false
 }
 
-async function waitForTextGone(inst, text, timeoutMs = DEFAULT_TIMEOUT_MS) {
+async function waitForTextGone(inst, text, timeoutMs = DEFAULT_TIMEOUT_MS, deep = false) {
   const end = Date.now() + timeoutMs
   while (Date.now() < end) {
-    const t = await evalJs(inst, 'document.body ? document.body.innerText : ""')
+    const t = await evalJs(inst, deep ? deepTextExpr() : 'document.body ? document.body.innerText : ""')
     if (!t || !t.includes(text)) return true
     await sleep(300)
   }
@@ -820,41 +833,154 @@ function status(r, extra = {}) {
 
 // 找到元素：非真实点击时直接在页面内点击；真实点击返回坐标。
 // target="_blank" 链接的 JS 点击会被弹窗拦截，自动转真实点击。
-function clickFindExpr(args, trusted) {
+const MATCH_SUMMARY = `const summary = (el) => ({ tag: el.tagName, text: (el.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 80), href: el.href || (el.closest && el.closest('a') && el.closest('a').href) || '', class: String(el.className || '').slice(0, 60) })`
+
+function clickFindExpr(args, trusted, index) {
   const deep = !!args.deep
   const head = deep ? DEEP_FNS : ''
   if (args.selector) {
     const sel = JSON.stringify(args.selector)
-    const q = deep ? `deepQuery(${sel})` : `document.querySelector(${sel})`
+    const list = deep ? `deepCollect(${sel})` : `[...document.querySelectorAll(${sel})]`
     return `(() => {
       ${head}
-      const el = ${q};
-      if (!el) return null;
+      ${MATCH_SUMMARY};
+      const els = ${list};
+      if (!els.length) return { count: 0, matched: null };
+      const el = els[${index}] || els[0];
       el.scrollIntoView({ block: 'center' });
       const r = el.getBoundingClientRect();
       const blank = !!(el.closest && el.closest('a[target="_blank"]'));
-      if (${trusted} || blank) return { x: r.x + r.width / 2, y: r.y + r.height / 2, blank };
+      if (${trusted} || blank) return { count: els.length, matched: summary(el), x: r.x + r.width / 2, y: r.y + r.height / 2, blank };
       el.click();
-      return { clicked: true };
+      return { count: els.length, matched: summary(el), clicked: true };
     })()`
   }
   const tags = JSON.stringify(args.tags || 'button,a,li,span,div')
-  const scope = deep ? `deepCollect(${tags})` : `[...document.querySelectorAll(${tags})]`
+  const list = deep ? `deepCollect(${tags})` : `[...document.querySelectorAll(${tags})]`
   return `(() => {
     ${head}
     ${PAGE_NORM_EXPR};
+    ${MATCH_SUMMARY};
     const target = norm(${JSON.stringify(args.text)});
-    const els = ${scope};
-    let el = els.find(e => norm(e.innerText) === target);
-    if (!el) el = els.find(e => norm(e.innerText).includes(target) && e.offsetParent !== null);
-    if (!el) return null;
+    const all = ${list};
+    let candidates = all.filter(e => norm(e.innerText) === target);
+    if (!candidates.length) candidates = all.filter(e => norm(e.innerText).includes(target) && e.offsetParent !== null);
+    if (!candidates.length) return { count: 0, matched: null };
+    const el = candidates[${index}] || candidates[0];
     el.scrollIntoView({ block: 'center' });
     const r = el.getBoundingClientRect();
     const blank = !!(el.closest && el.closest('a[target="_blank"]'));
-    if (${trusted} || blank) return { x: r.x + r.width / 2, y: r.y + r.height / 2, blank };
+    if (${trusted} || blank) return { count: candidates.length, matched: summary(el), x: r.x + r.width / 2, y: r.y + r.height / 2, blank };
     el.click();
-    return { clicked: true };
+    return { count: candidates.length, matched: summary(el), clicked: true };
   })()`
+}
+
+async function pageTargetIds(inst) {
+  const { targetInfos } = await send('Target.getTargets', {}, null, inst.id)
+  return targetInfos.filter((t) => t.type === 'page' && t.browserContextId === inst.contextId).map((t) => t.targetId)
+}
+
+async function pageTargets(inst) {
+  const { targetInfos } = await send('Target.getTargets', {}, null, inst.id)
+  return targetInfos.filter((t) => t.type === 'page' && t.browserContextId === inst.contextId)
+}
+
+async function closePage(inst, targetId) {
+  await send('Target.closeTarget', { targetId }, null, inst.id)
+  if (targetId !== inst.targetId) return { ok: true, targetId }
+  const rest = await pageTargetIds(inst)
+  if (rest.length) {
+    await attachTarget(inst, rest[0])
+    return { ok: true, targetId, switchedTo: rest[0] }
+  }
+  for (const sid of [...inst.frameSessions.keys()]) await detachFrameSession(inst, sid)
+  sessionOwner.delete(inst.sessionId)
+  inst.sessionId = null
+  inst.targetId = null
+  inst.activeFrame = null
+  return { ok: true, targetId, remaining: 0 }
+}
+
+async function targetTool(inst, args = {}) {
+  const action = args.action
+  if (action === 'list') return listTargets(inst)
+  const targets = await pageTargets(inst)
+  if (action === 'attach') {
+    let target = null
+    if (args.targetId) target = targets.find((t) => t.targetId === args.targetId)
+    else if (args.latest) target = targets.find((t) => t.targetId !== inst.targetId)
+    else if (args.urlContains) target = targets.find((t) => t.url.includes(args.urlContains))
+    if (!target) {
+      if (args.targetId) throw new Error('目标不存在或不是本实例的页面：' + args.targetId)
+      throw new Error('找不到目标页签')
+    }
+    await attachTarget(inst, target.targetId)
+    return { ok: true, targetId: target.targetId, url: target.url }
+  }
+  if (action === 'close') {
+    const target = args.targetId
+      ? targets.find((t) => t.targetId === args.targetId)
+      : targets.find((t) => t.targetId === inst.targetId)
+    if (!target) throw new Error('找不到要关闭的页签')
+    return closePage(inst, target.targetId)
+  }
+  if (action === 'closeOthers') {
+    const keep = args.targetId || inst.targetId
+    if (!keep) throw new Error('没有保留页签')
+    const ids = targets.filter((t) => t.targetId !== keep).map((t) => t.targetId)
+    for (const id of ids) await send('Target.closeTarget', { targetId: id }, null, inst.id)
+    return { ok: true, closed: ids, kept: keep }
+  }
+  throw new Error('action 需要 list、attach、close 或 closeOthers')
+}
+
+function deepTextExpr() {
+  return `(() => {
+    const out = [];
+    const walk = (root) => {
+      out.push(root.textContent || '');
+      for (const el of root.querySelectorAll('*')) if (el.shadowRoot) walk(el.shadowRoot);
+    };
+    walk(document);
+    return out.join('\\n');
+  })()`
+}
+
+// 操作后等待：文本出现或选择器出现，超时返回 false，不抛错。
+async function waitExpect(inst, args) {
+  if (!args.expectText && !args.expectSelector) return undefined
+  const timeoutMs = args.expectTimeoutMs ?? 5000
+  const end = Date.now() + timeoutMs
+  while (Date.now() < end) {
+    if (args.expectSelector) {
+      const expr = `(() => { ${args.deep ? DEEP_FNS : ''}; return !!${args.deep ? 'deepQuery' : 'document.querySelector'}(${JSON.stringify(args.expectSelector)}) })()`
+      if (await evalJs(inst, expr)) return true
+    }
+    if (args.expectText) {
+      const text = args.deep
+        ? await evalJs(inst, deepTextExpr())
+        : await evalJs(inst, 'document.body ? document.body.innerText : ""')
+      if (text && text.includes(args.expectText)) return true
+    }
+    await sleep(200)
+  }
+  return false
+}
+
+// 点击新开页签后自动切过去；只认点击后新出现的页面。
+async function attachNewPage(inst, beforeIds) {
+  const end = Date.now() + 2000
+  while (Date.now() < end) {
+    const ids = await pageTargetIds(inst)
+    const fresh = ids.find((id) => !beforeIds.includes(id))
+    if (fresh) {
+      await attachTarget(inst, fresh)
+      return { targetId: fresh }
+    }
+    await sleep(150)
+  }
+  return null
 }
 
 async function click(inst, args) {
@@ -864,14 +990,30 @@ async function click(inst, args) {
     return status({ code: 'CLICKED', ok: true }, { x: args.x, y: args.y })
   }
   if (!args.selector && !args.text) throw new Error('click 需要 selector、text 或 x/y')
-  const found = await evalJs(inst, clickFindExpr(args, !!args.trusted))
+  const index = Number.isInteger(args.index) ? args.index : 0
+  const beforeIds = args.switchNewTab ? await pageTargetIds(inst) : null
+  const found = await evalJs(inst, clickFindExpr(args, !!args.trusted, index))
   const targetInfo = args.selector ? { selector: args.selector } : { text: args.text }
-  if (!found) return { result: 'NOT_FOUND', ok: false, found: false, ...targetInfo }
-  if (found.clicked) return { result: 'CLICKED', ok: true, found: true, mode: 'js', ...targetInfo }
+  if (!found || !found.matched) return { result: 'NOT_FOUND', ok: false, found: false, matches: 0, ...targetInfo }
+  const base = { result: 'CLICKED', ok: true, found: true, matches: found.count, matched: found.matched, ...targetInfo }
+  let switched = null
+  if (found.clicked) {
+    if (args.switchNewTab) switched = await attachNewPage(inst, beforeIds)
+    const expectFound = await waitExpect(inst, args)
+    return { ...base, mode: 'js', ...(switched ? { switched: true, newTargetId: switched.targetId } : {}), ...(expectFound === undefined ? {} : { expectFound }) }
+  }
   if (inst.activeFrame) throw new Error('真实点击只支持主页面，先 browser_frame main')
   await cdp(inst, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: found.x, y: found.y, button: 'left', clickCount: 1 })
   await cdp(inst, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: found.x, y: found.y, button: 'left', clickCount: 1 })
-  return { result: 'CLICKED', ok: true, found: true, mode: 'trusted', openedNewTab: !!found.blank, ...targetInfo }
+  if (args.switchNewTab) switched = await attachNewPage(inst, beforeIds)
+  const expectFound = await waitExpect(inst, args)
+  return {
+    ...base,
+    mode: 'trusted',
+    openedNewTab: !!found.blank,
+    ...(switched ? { switched: true, newTargetId: switched.targetId } : {}),
+    ...(expectFound === undefined ? {} : { expectFound }),
+  }
 }
 
 async function typeText(inst, args) {
@@ -892,24 +1034,29 @@ async function typeText(inst, args) {
     await frameSend(inst, 'Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
     await frameSend(inst, 'Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
   }
-  return status(r)
+  const expectFound = await waitExpect(inst, args)
+  return { ...status(r), ...(expectFound === undefined ? {} : { expectFound }) }
 }
 
-async function selectOption(inst, labelText, optionText, selector) {
+async function selectOption(inst, labelText, optionText, selector, deep = false) {
+  const head = deep ? DEEP_FNS : ''
+  const q = deep ? 'deepQuery' : 'document.querySelector'
+  const collect = deep ? 'deepCollect' : '[...document.querySelectorAll]'
   const open = await evalJs(inst, `(() => {
+    ${head}
     ${PAGE_NORM_EXPR};
     const normLower = (s) => norm(s).toLowerCase();
     let trigger=null;
-    if (${JSON.stringify(selector || '')}) trigger=document.querySelector(${JSON.stringify(selector || '')});
+    if (${JSON.stringify(selector || '')}) trigger=${q}(${JSON.stringify(selector || '')});
     if (!trigger) {
-      const labels=[...document.querySelectorAll('label,th,dt,span,div')]
+      const labels=${collect}('label,th,dt,span,div')
         .filter(e=>e.offsetParent!==null && normLower(e.innerText)===normLower(${JSON.stringify(labelText)}));
       const label=labels[0];
       if (label) {
         const scope=label.closest('label,.form-item,.field,.field-wrap,tr,td,div')||document;
         trigger=scope.querySelector('select,[role=combobox],[aria-haspopup=listbox],[aria-haspopup=true],input:not([type=hidden]),button');
       }
-      if (!trigger) trigger=document.querySelector('select,[role=combobox]');
+      if (!trigger) trigger=${q}('select,[role=combobox]');
     }
     if (!trigger) return { code: 'NO_TRIGGER', ok: false };
     if (trigger.tagName==='SELECT') {
@@ -929,9 +1076,10 @@ async function selectOption(inst, labelText, optionText, selector) {
   await sleep(700)
   ensureOpen(inst)
   const picked = await evalJs(inst, `(() => {
+    ${head}
     ${PAGE_NORM_EXPR};
     const target=norm(${JSON.stringify(optionText)});
-    const cands=[...document.querySelectorAll('[role=option],li,option,[data-value],.option,.dropdown-item,.select-option')]
+    const cands=${collect}('[role=option],li,option,[data-value],.option,.dropdown-item,.select-option')
       .filter(e=>e.offsetParent!==null);
     let el=cands.find(e=>norm(e.innerText)===target);
     if(!el) el=cands.find(e=>norm(e.innerText).includes(target));
@@ -1155,17 +1303,31 @@ async function hover(inst, args) {
     await frameSend(inst, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: args.x, y: args.y })
     return { ok: true, x: args.x, y: args.y }
   }
+  const deep = !!args.deep
+  const head = deep ? DEEP_FNS : ''
+  const q = deep ? 'deepQuery' : 'document.querySelector'
+  const collect = deep ? 'deepCollect' : '[...document.querySelectorAll]'
   let findExpr
   let dispatchExpr
   if (args.selector) {
     const sel = JSON.stringify(args.selector)
-    findExpr = `(() => { const el=document.querySelector(${sel}); if(!el) return {found:false}; el.scrollIntoView({block:'center'}); const r=el.getBoundingClientRect(); return {found:true,x:r.x+r.width/2,y:r.y+r.height/2} })()`
-    dispatchExpr = `(() => { const el=document.querySelector(${sel}); if(!el) return false; for (const t of ['mouseover','mouseenter','mousemove']) el.dispatchEvent(new MouseEvent(t,{bubbles:t!=='mouseenter'})); return true })()`
+    findExpr = `(() => { ${head}; const el=${q}(${sel}); if(!el) return {found:false}; el.scrollIntoView({block:'center'}); const r=el.getBoundingClientRect(); return {found:true,x:r.x+r.width/2,y:r.y+r.height/2} })()`
+    dispatchExpr = `(() => { ${head}; const el=${q}(${sel}); if(!el) return false; for (const t of ['mouseover','mouseenter','mousemove']) el.dispatchEvent(new MouseEvent(t,{bubbles:t!=='mouseenter'})); return true })()`
   } else if (args.text) {
-    findExpr = hoverTextFindJs(args.text, args.tags)
-    dispatchExpr = `(() => { ${PAGE_NORM_EXPR};
+    const tags = JSON.stringify(args.tags || 'button,a,li,span,div')
+    findExpr = `(() => { ${head}; ${PAGE_NORM_EXPR};
       const target = norm(${JSON.stringify(args.text)});
-      const els = [...document.querySelectorAll(${JSON.stringify(args.tags || 'button,a,li,span,div')})];
+      const els = ${deep ? `deepCollect(${tags})` : `[...document.querySelectorAll(${tags})]`};
+      let el = els.find(e => norm(e.innerText) === target);
+      if (!el) el = els.find(e => norm(e.innerText).includes(target) && e.offsetParent !== null);
+      if (!el) return {found:false};
+      el.scrollIntoView({ block: 'center' });
+      const r = el.getBoundingClientRect();
+      return { found: true, x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    })()`
+    dispatchExpr = `(() => { ${head}; ${PAGE_NORM_EXPR};
+      const target = norm(${JSON.stringify(args.text)});
+      const els = ${deep ? `deepCollect(${tags})` : `[...document.querySelectorAll(${tags})]`};
       let el = els.find(e => norm(e.innerText) === target);
       if (!el) el = els.find(e => norm(e.innerText).includes(target) && e.offsetParent !== null);
       if (!el) return false;
@@ -1253,7 +1415,8 @@ function parseChord(chord) {
 async function pressKey(inst, args) {
   const spec = parseChord(args.key)
   if (args.selector) {
-    const focused = await evalJs(inst, `(() => { const el=document.querySelector(${JSON.stringify(args.selector)}); if(!el) return false; el.focus(); return true })()`)
+    const deep = !!args.deep
+    const focused = await evalJs(inst, `(() => { ${deep ? DEEP_FNS : ''}; const el=${deep ? 'deepQuery' : 'document.querySelector'}(${JSON.stringify(args.selector)}); if(!el) return false; el.focus(); return true })()`)
     if (!focused) throw new Error('元素不存在：' + args.selector)
   }
   const text = args.text !== undefined ? args.text : spec.text
@@ -1386,6 +1549,62 @@ async function pageToPdf(inst, args = {}) {
   return { ok: true, path: target, bytes: fs.statSync(target).size }
 }
 
+async function findElements(inst, args = {}) {
+  if (!args.selector) throw new Error('selector 不能为空')
+  const deep = !!args.deep
+  const limit = args.limit ?? 20
+  const list = deep ? `deepCollect(${JSON.stringify(args.selector)})` : `[...document.querySelectorAll(${JSON.stringify(args.selector)})]`
+  const result = await evalJs(inst, `(() => {
+    ${deep ? DEEP_FNS : ''}
+    const all = ${list};
+    return {
+      total: all.length,
+      elements: all.slice(0, ${limit}).map((el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          tag: el.tagName,
+          text: (el.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 120),
+          href: el.href || (el.closest && el.closest('a') && el.closest('a').href) || '',
+          className: String(el.className || '').slice(0, 80),
+          visible: !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length),
+          rect: { x: r.x, y: r.y, w: r.width, h: r.height },
+        };
+      }),
+    };
+  })()`)
+  return { ok: true, total: result.total, elements: result.elements }
+}
+
+async function ocrElement(inst, args = {}) {
+  if (!args.selector) throw new Error('selector 不能为空')
+  const target = args.path || path.join(os.tmpdir(), `claude-ocr-${Date.now()}.png`)
+  const shot = await screenshotElement(inst, { selector: args.selector, deep: !!args.deep, path: target })
+  const ocr = await imageText({ path: shot.path, lang: args.lang, psm: args.psm })
+  return { ok: true, path: shot.path, rect: shot.rect, text: ocr.text, chars: ocr.chars, lang: ocr.lang }
+}
+
+function browserInfo() {
+  return {
+    ok: true,
+    version: PLUGIN_VERSION,
+    chromium: CHROMIUM,
+    chromiumExists: fs.existsSync(CHROMIUM),
+    tesseract: TESSERACT,
+    tesseractExists: fs.existsSync(TESSERACT),
+    port: debugPort,
+    profile: debugProfile,
+    instances: [...instances.values()].map((i) => ({
+      id: i.id,
+      targetId: i.targetId,
+      viewport: i.viewport,
+      activeFrame: i.activeFrame ? { kind: i.activeFrame.kind, frameId: i.activeFrame.frameId } : null,
+      consoleEntries: i.console.length,
+      dialogs: i.dialogs.length,
+      downloads: i.downloads.length,
+    })),
+  }
+}
+
 async function cookieTool(inst, args = {}) {
   const action = args.action || 'list'
   if (action === 'list') {
@@ -1482,8 +1701,8 @@ function imageText(args = {}) {
   })
 }
 
-async function uploadFile(inst, selector, filePath) {
-  const obj = await evalJs(inst, `document.querySelector(${JSON.stringify(selector)})`, false)
+async function uploadFile(inst, selector, filePath, deep = false) {
+  const obj = await evalJs(inst, `(() => { ${deep ? DEEP_FNS : ''}; return ${deep ? 'deepQuery' : 'document.querySelector'}(${JSON.stringify(selector)}) })()`, false)
   if (!obj || !obj.objectId) throw new Error('文件输入框未找到：' + selector)
   await frameSend(inst, 'DOM.setFileInputFiles', { files: [filePath], objectId: obj.objectId })
   return { ok: true, selector, filePath }
@@ -1497,7 +1716,15 @@ const registry = [
   {
     name: 'browser_launch',
     description: '新建一个隔离的浏览器实例，返回 instanceId；重复调用得到多个互不共享登录态的实例',
-    inputSchema: { type: 'object', properties: { width: { type: 'number' }, height: { type: 'number' }, port: { type: 'number' } } },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        width: { type: 'number' },
+        height: { type: 'number' },
+        port: { type: 'number' },
+        storage: { type: 'string', description: '启动后载入的登录态文件路径' },
+      },
+    },
     run: (inst, args) => launchInstance(args),
   },
   {
@@ -1530,6 +1757,11 @@ const registry = [
         y: { type: 'number' },
         deep: { type: 'boolean', description: '穿透 Shadow DOM 查找' },
         trusted: { type: 'boolean', description: '用真实鼠标点击，可触发新页签；target="_blank" 链接自动使用' },
+        index: { type: 'number', description: '多个候选时选第几个，从 0 开始' },
+        switchNewTab: { type: 'boolean', description: '点击打开新页签后自动切换过去' },
+        expectText: { type: 'string', description: '点击后等待页面出现该文字' },
+        expectSelector: { type: 'string', description: '点击后等待该选择器出现' },
+        expectTimeoutMs: { type: 'number', description: '操作后等待超时，默认 5000' },
       },
     },
     run: (inst, args) => click(inst, args),
@@ -1537,7 +1769,21 @@ const registry = [
   {
     name: 'browser_type',
     description: '向输入框写入文本（触发 input/change）',
-    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, selector: { type: 'string' }, text: { type: 'string' }, clear: { type: 'boolean' }, enter: { type: 'boolean' }, deep: { type: 'boolean', description: '穿透 Shadow DOM 查找' } }, required: ['selector', 'text'] },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        instanceId: INSTANCE_ID_SCHEMA,
+        selector: { type: 'string' },
+        text: { type: 'string' },
+        clear: { type: 'boolean' },
+        enter: { type: 'boolean' },
+        deep: { type: 'boolean', description: '穿透 Shadow DOM 查找' },
+        expectText: { type: 'string', description: '输入后等待页面出现该文字' },
+        expectSelector: { type: 'string', description: '输入后等待该选择器出现' },
+        expectTimeoutMs: { type: 'number', description: '操作后等待超时，默认 5000' },
+      },
+      required: ['selector', 'text'],
+    },
     run: (inst, args) => typeText(inst, args),
   },
   {
@@ -1617,14 +1863,14 @@ const registry = [
   {
     name: 'browser_key',
     description: '发送按键或组合键，如 Ctrl+A、Shift+Tab、Escape、ArrowDown；可先聚焦指定元素',
-    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, key: { type: 'string' }, selector: { type: 'string' }, text: { type: 'string', description: '覆盖可打印键写入的文字' } }, required: ['key'] },
+    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, key: { type: 'string' }, selector: { type: 'string' }, deep: { type: 'boolean', description: '穿透 Shadow DOM 聚焦' }, text: { type: 'string', description: '覆盖可打印键写入的文字' } }, required: ['key'] },
     run: (inst, args) => pressKey(inst, args),
   },
   {
     name: 'browser_select',
     description: '选择下拉选项：支持原生 select 与自定义下拉，按字段标签与选项文字定位',
-    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, labelText: { type: 'string' }, optionText: { type: 'string' }, selector: { type: 'string' } }, required: ['labelText', 'optionText'] },
-    run: (inst, args) => selectOption(inst, args.labelText, args.optionText, args.selector),
+    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, labelText: { type: 'string' }, optionText: { type: 'string' }, selector: { type: 'string' }, deep: { type: 'boolean', description: '穿透 Shadow DOM 查找' } }, required: ['labelText', 'optionText'] },
+    run: (inst, args) => selectOption(inst, args.labelText, args.optionText, args.selector, !!args.deep),
   },
   {
     name: 'browser_next_page',
@@ -1649,10 +1895,10 @@ const registry = [
     },
     run: async (inst, args) => {
       let found
-      if (args.textGone) found = await waitForTextGone(inst, args.textGone, args.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+      if (args.textGone) found = await waitForTextGone(inst, args.textGone, args.timeoutMs ?? DEFAULT_TIMEOUT_MS, !!args.deep)
       else if (args.selector && args.state) found = await waitForState(inst, args.selector, args.state, args.timeoutMs ?? DEFAULT_TIMEOUT_MS, !!args.deep)
       else if (args.selector) found = await waitForSelector(inst, args.selector, args.timeoutMs ?? DEFAULT_TIMEOUT_MS, !!args.deep)
-      else if (args.text) found = await waitForText(inst, args.text, args.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+      else if (args.text) found = await waitForText(inst, args.text, args.timeoutMs ?? DEFAULT_TIMEOUT_MS, !!args.deep)
       else throw new Error('需要 text、textGone 或 selector')
       return { found, ok: found, ...(args.state ? { state: args.state } : {}) }
     },
@@ -1660,13 +1906,28 @@ const registry = [
   {
     name: 'browser_text',
     description: '读取页面或指定元素的 innerText',
-    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, selector: { type: 'string' }, deep: { type: 'boolean', description: '穿透 Shadow DOM 查找' } } },
-    run: (inst, args) => {
+    inputSchema: {
+      type: 'object',
+      properties: {
+        instanceId: INSTANCE_ID_SCHEMA,
+        selector: { type: 'string' },
+        deep: { type: 'boolean', description: '穿透 Shadow DOM 查找' },
+        maxChars: { type: 'number', description: '最大返回字符数，默认 20000，0 不截断' },
+      },
+    },
+    run: async (inst, args) => {
+      let value
       if (args.selector) {
         const deep = !!args.deep
-        return evalJs(inst, `(() => { ${deep ? DEEP_FNS : ''}; const el=${deep ? 'deepQuery' : 'document.querySelector'}(${JSON.stringify(args.selector)}); return el?el.innerText:null })()`)
+        value = await evalJs(inst, `(() => { ${deep ? DEEP_FNS : ''}; const el=${deep ? 'deepQuery' : 'document.querySelector'}(${JSON.stringify(args.selector)}); return el?el.innerText:null })()`)
+      } else {
+        value = await evalJs(inst, 'document.body ? document.body.innerText : ""')
       }
-      return evalJs(inst, 'document.body ? document.body.innerText : ""')
+      const maxChars = args.maxChars ?? 20000
+      if (typeof value === 'string' && maxChars > 0 && value.length > maxChars) {
+        return `${value.slice(0, maxChars)}\n…[已截断：共 ${value.length} 字符]`
+      }
+      return value
     },
   },
   {
@@ -1731,10 +1992,11 @@ const registry = [
   {
     name: 'browser_scroll',
     description: '滚动：坐标或元素滚入视野',
-    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, x: { type: 'number' }, y: { type: 'number' }, selector: { type: 'string' } } },
+    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, x: { type: 'number' }, y: { type: 'number' }, selector: { type: 'string' }, deep: { type: 'boolean', description: '穿透 Shadow DOM 查找' } } },
     run: async (inst, args) => {
       if (args.selector) {
-        const r = await evalJs(inst, `(() => { const el=document.querySelector(${JSON.stringify(args.selector)}); if(!el) return { code: 'NOT_FOUND', ok: false }; el.scrollIntoView({block:'center'}); return { code: 'SCROLLED', ok: true }; })()`)
+        const deep = !!args.deep
+        const r = await evalJs(inst, `(() => { ${deep ? DEEP_FNS : ''}; const el=${deep ? 'deepQuery' : 'document.querySelector'}(${JSON.stringify(args.selector)}); if(!el) return { code: 'NOT_FOUND', ok: false }; el.scrollIntoView({block:'center'}); return { code: 'SCROLLED', ok: true }; })()`)
         return status(r, { selector: args.selector })
       }
       await evalJs(inst, `window.scrollBy(${args.x || 0}, ${args.y || 0})`)
@@ -1744,8 +2006,8 @@ const registry = [
   {
     name: 'browser_upload',
     description: '给 input[type=file] 设置本地文件',
-    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, selector: { type: 'string' }, filePath: { type: 'string' } }, required: ['selector', 'filePath'] },
-    run: (inst, args) => uploadFile(inst, args.selector, args.filePath),
+    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, selector: { type: 'string' }, filePath: { type: 'string' }, deep: { type: 'boolean', description: '穿透 Shadow DOM 查找' } }, required: ['selector', 'filePath'] },
+    run: (inst, args) => uploadFile(inst, args.selector, args.filePath, !!args.deep),
   },
   {
     name: 'browser_set_storage',
@@ -1794,12 +2056,18 @@ const registry = [
   {
     name: 'browser_target',
     description: '列出页面标签或切换到指定标签（页面新开标签后使用）',
-    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, action: { type: 'string', enum: ['list', 'attach'] }, targetId: { type: 'string' } }, required: ['action'] },
-    run: (inst, args) => {
-      if (args.action === 'list') return listTargets(inst)
-      if (args.action === 'attach') return attachTarget(inst, args.targetId)
-      throw new Error('action 需要 list 或 attach')
+    inputSchema: {
+      type: 'object',
+      properties: {
+        instanceId: INSTANCE_ID_SCHEMA,
+        action: { type: 'string', enum: ['list', 'attach', 'close', 'closeOthers'] },
+        targetId: { type: 'string' },
+        latest: { type: 'boolean', description: 'attach 时切到最新页签' },
+        urlContains: { type: 'string', description: 'attach 时按 URL 子串选择' },
+      },
+      required: ['action'],
     },
+    run: (inst, args) => targetTool(inst, args),
   },
   {
     name: 'browser_frame',
@@ -1881,6 +2149,44 @@ const registry = [
     },
   },
   {
+    name: 'browser_find',
+    description: '按选择器列出候选元素摘要：标签、文本、链接、class、可见性与矩形；支持穿透 Shadow DOM',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        instanceId: INSTANCE_ID_SCHEMA,
+        selector: { type: 'string' },
+        deep: { type: 'boolean', description: '穿透 Shadow DOM 查找' },
+        limit: { type: 'number', description: '最多返回多少个，默认 20' },
+      },
+      required: ['selector'],
+    },
+    run: (inst, args) => findElements(inst, args),
+  },
+  {
+    name: 'browser_ocr',
+    description: '截取指定元素后调用 tesseract 识别文字，一步拿到元素文本图与 OCR 结果',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        instanceId: INSTANCE_ID_SCHEMA,
+        selector: { type: 'string' },
+        deep: { type: 'boolean', description: '穿透 Shadow DOM 查找' },
+        path: { type: 'string', description: '截图保存路径，默认临时目录' },
+        lang: { type: 'string', description: '默认 chi_sim+eng' },
+        psm: { type: 'number' },
+      },
+      required: ['selector'],
+    },
+    run: (inst, args) => ocrElement(inst, args),
+  },
+  {
+    name: 'browser_info',
+    description: '查看插件版本、Chromium 与 tesseract 路径及存在性、调试端口、profile 与实例摘要，用于排查连接问题',
+    inputSchema: { type: 'object', properties: {} },
+    run: () => browserInfo(),
+  },
+  {
     name: 'browser_console',
     description: '读取或清空当前实例的控制台输出、未捕获异常与资源加载失败记录（最多保留 200 条）',
     inputSchema: {
@@ -1917,7 +2223,14 @@ const registry = [
   {
     name: 'browser_close',
     description: '关闭一个实例（传 instanceId）或全部实例（all: true）；关闭实例会立即中止其未完成的调用',
-    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, all: { type: 'boolean', description: '关闭全部实例并结束 Chromium 进程' } } },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        instanceId: INSTANCE_ID_SCHEMA,
+        all: { type: 'boolean', description: '关闭全部实例并结束 Chromium 进程' },
+        saveStorage: { type: 'string', description: '关闭前把登录态保存到该文件' },
+      },
+    },
     run: (inst, args) => closeTool(args),
   },
 ]
@@ -1929,6 +2242,9 @@ async function runTool(inst, name, args = {}) {
   const tool = toolByName.get(name)
   if (!tool) throw new Error('未知工具：' + name)
   if (!instances.has(inst.id)) throw new Error('实例已关闭')
+  if (!inst.targetId && name !== 'browser_new_page' && name !== 'browser_close') {
+    throw new Error('实例没有可用页面，先调用 browser_new_page')
+  }
   return tool.run(inst, args)
 }
 
@@ -1937,6 +2253,7 @@ async function dispatchTool(name, args = {}) {
   if (name === 'browser_launch') return launchInstance(args)
   if (name === 'browser_close') return closeTool(args)
   if (name === 'browser_image_text') return imageText(args)
+  if (name === 'browser_info') return browserInfo()
   if (name === 'browser_wait_download') {
     if (!ws) throw new Error('浏览器未启动，先调用 browser_launch')
     const id = resolveInstanceId([...instances.keys()], args.instanceId)

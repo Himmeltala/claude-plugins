@@ -21,7 +21,7 @@
 
 ## 工具
 
-`browser_launch`、`browser_navigate`、`browser_new_page`、`browser_click`、`browser_hover`、`browser_key`、`browser_type`、`browser_select`、`browser_next_page`、`browser_wait_for`、`browser_text`、`browser_eval`、`browser_screenshot`、`browser_screenshot_element`、`browser_screenshot_marked`、`browser_pdf`、`browser_scroll`、`browser_upload`、`browser_set_storage`、`browser_save_storage`、`browser_load_storage`、`browser_cookie`、`browser_target`、`browser_frame`、`browser_downloads`、`browser_wait_download`、`browser_wait_for_response`、`browser_dialog`、`browser_console`、`browser_image_text`、`browser_close`
+`browser_launch`、`browser_navigate`、`browser_new_page`、`browser_click`、`browser_hover`、`browser_key`、`browser_type`、`browser_select`、`browser_next_page`、`browser_wait_for`、`browser_text`、`browser_eval`、`browser_find`、`browser_screenshot`、`browser_screenshot_element`、`browser_screenshot_marked`、`browser_ocr`、`browser_pdf`、`browser_scroll`、`browser_upload`、`browser_set_storage`、`browser_save_storage`、`browser_load_storage`、`browser_cookie`、`browser_target`、`browser_frame`、`browser_downloads`、`browser_wait_download`、`browser_wait_for_response`、`browser_dialog`、`browser_console`、`browser_image_text`、`browser_info`、`browser_close`
 
 - `browser_image_text` 用本机 tesseract 识别图片文字，默认 `chi_sim+eng`，不需要浏览器实例；需先安装 `tesseract-ocr` 与中文语言包，可用 `TESSERACT_BIN` 覆盖路径
 
@@ -46,6 +46,14 @@
 - Shadow DOM：`browser_click`、`browser_type`、`browser_text`、`browser_wait_for`、`browser_screenshot_element` 支持 `deep: true`，递归穿透 `shadowRoot`。
 - 新页签：`target="_blank"` 链接自动改用真实鼠标点击；`browser_new_page` 主动新建标签页并切换。
 - 启动预检：Chromium 不存在时立即报错并提示设置 `CHROMIUM_BIN`；插件不再写死该路径。
+
+实战增强：
+
+- 点击返回候选数与命中元素摘要，支持 `index`、`switchNewTab`、`expectText`、`expectSelector`。
+- `browser_target` 支持 `close`、`closeOthers`、`attach { latest }`、`attach { urlContains }`。
+- 登录态复用：`browser_launch({ storage })`、`browser_close({ instanceId, saveStorage })`。
+- `browser_find` 列候选元素，`browser_ocr` 截元素并识别，`browser_info` 查环境。
+- `browser_text` 支持 `maxChars` 截断；`deep` 覆盖等待、悬停、下拉、上传、滚动、聚焦与元素操作。
 
 - `browser_navigate` 支持 `timeoutMs`，慢页面超时后停止加载并返回 `timedOut: true`
 - `browser_eval` 结果超过 20000 字符时返回 `preview`，`maxChars: 0` 可关闭截断
