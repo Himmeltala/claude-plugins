@@ -43,7 +43,7 @@ claude plugin install office@himmeltala-claude-plugins
 | `excel_export_csv` | 把 sheet 全量导出为 CSV 或 TSV |
 | `excel_import_csv` | 把 CSV 或 TSV 导入为新的 sheet，默认按文本保留前导零 |
 | `excel_format` | 给区域写字体、填充、数字格式、对齐、边框、列宽与行高 |
-| `excel_profile` | 统计行列数、空值、类型、distinct 与整行重复，只回计数 |
+| `excel_profile` | 统计行列数、空值、类型、distinct 与整行重复，只回计数；可设 `max_rows` 上限 |
 
 ## Skills
 
@@ -62,6 +62,12 @@ mcp/
 ```
 
 每个能力一个模块，schema 在 `registry.py`，操作枚举与 handler 共用 `constants.py`。参数错误原样返回；未预期异常只回通用文案，traceback 进 stderr。
+
+开发约定：
+
+- `registry.py` 是工具清单唯一事实源。增删工具后，同步 README 与两个 SKILL.md 的表格。
+- 入口固定为 `mcp/server.py`。`mcp/` 内用顶层导入（如 `import common`），依赖脚本目录进入 `sys.path`；不要从其他位置导入，也不要移动入口。
+- 写入后的验证由调用方读回完成，服务端不缓存文档内容。
 
 ## 日志
 

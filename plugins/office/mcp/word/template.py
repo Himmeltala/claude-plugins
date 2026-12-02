@@ -4,7 +4,7 @@ import re
 import common
 from word.constants import FILL_MODES
 from word.shared import (
-    _open, _find_table, _iter_all_paragraphs, _unique_cells,
+    _open, _find_table, _iter_all_paragraphs, _unique_cells, replace_spans,
 )
 
 
@@ -16,47 +16,20 @@ def _build_placeholder_pattern(pattern: str):
 
 
 def _replace_in_paragraph(paragraph, regex, values: dict, stats: dict) -> None:
-    runs = paragraph.runs
-    if not runs:
-        return
-    texts = [run.text for run in runs]
-    full = "".join(texts)
+    full = "".join(run.text for run in paragraph.runs)
     matches = list(regex.finditer(full))
     if not matches:
         return
 
-    new_texts = list(texts)
-    for match in reversed(matches):
+    def value_for_match(match):
         key = match.group(1)
         if key not in values:
             stats["unmatched"].add(key)
-            continue
-        value = "" if values[key] is None else str(values[key])
-        start, end = match.start(), match.end()
-
-        offsets = []
-        position = 0
-        for text in texts:
-            offsets.append((position, position + len(text)))
-            position += len(text)
-        first = next(i for i, (_, right) in enumerate(offsets) if right > start)
-
-        for index, (left, right) in enumerate(offsets):
-            if right <= start or left >= end:
-                continue
-            local_start = max(start, left) - left
-            local_end = min(end, right) - left
-            if index == first:
-                new_texts[index] = (
-                    new_texts[index][:local_start] + value + new_texts[index][local_end:]
-                )
-            else:
-                new_texts[index] = new_texts[index][:local_start] + new_texts[index][local_end:]
+            return None
         stats["replaced"] += 1
+        return "" if values[key] is None else str(values[key])
 
-    for run, text in zip(runs, new_texts):
-        if run.text != text:
-            run.text = text
+    replace_spans(paragraph, matches, value_for_match)
 
 
 def _remaining_placeholders(doc, regex) -> list:

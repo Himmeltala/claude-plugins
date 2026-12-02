@@ -74,6 +74,45 @@ def _iter_all_paragraphs(doc):
                 yield from _iter_table_paragraphs(table)
 
 
+def replace_spans(paragraph, matches, value_for_match) -> int:
+    runs = paragraph.runs
+    if not runs:
+        return 0
+
+    texts = [run.text for run in runs]
+    offsets = []
+    position = 0
+    for text in texts:
+        offsets.append((position, position + len(text)))
+        position += len(text)
+
+    new_texts = list(texts)
+    replaced = 0
+    for match in reversed(matches):
+        value = value_for_match(match)
+        if value is None:
+            continue
+        start, end = match.start(), match.end()
+        first = next(i for i, (_, right) in enumerate(offsets) if right > start)
+        for index, (left, right) in enumerate(offsets):
+            if right <= start or left >= end:
+                continue
+            local_start = max(start, left) - left
+            local_end = min(end, right) - left
+            if index == first:
+                new_texts[index] = (
+                    new_texts[index][:local_start] + value + new_texts[index][local_end:]
+                )
+            else:
+                new_texts[index] = new_texts[index][:local_start] + new_texts[index][local_end:]
+        replaced += 1
+
+    for run, text in zip(runs, new_texts):
+        if run.text != text:
+            run.text = text
+    return replaced
+
+
 def _find_table(doc, selector):
     if isinstance(selector, int) and not isinstance(selector, bool):
         if selector < 0 or selector >= len(doc.tables):

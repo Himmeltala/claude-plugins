@@ -271,6 +271,10 @@ TOOLS = {
                     "range": {"type": "string", "description": "如 A1:F200"},
                     "header_row": {"type": "integer", "default": 1},
                     "has_header": {"type": "boolean", "default": True},
+                    "max_rows": {
+                        "type": "integer",
+                        "description": "统计行数上限，超出即报错；默认不限",
+                    },
                 },
                 "required": ["path", "sheet"],
             },

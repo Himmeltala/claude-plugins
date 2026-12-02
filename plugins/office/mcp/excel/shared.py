@@ -6,6 +6,7 @@ from xml.etree import ElementTree
 
 from openpyxl import load_workbook
 from openpyxl.styles import Border, Side
+from openpyxl.utils import get_column_letter
 from openpyxl.utils.cell import range_boundaries
 
 import common
@@ -38,6 +39,16 @@ def _cell_value(value):
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
     return str(value)
+
+
+def header_names(values, start_column=1) -> list:
+    names = []
+    for index, value in enumerate(values):
+        if value is None or str(value).strip() == "":
+            names.append(get_column_letter(start_column + index))
+        else:
+            names.append(str(value).strip())
+    return names
 
 
 def _resolve_sheet(workbook, selector):

@@ -2,7 +2,9 @@ from __future__ import annotations
 import re
 import common
 from word.constants import EDIT_SCOPES, INSERT_POSITIONS
-from word.shared import _open, _find_table, _iter_table_paragraphs, _iter_all_paragraphs
+from word.shared import (
+    _open, _find_table, _iter_table_paragraphs, _iter_all_paragraphs, replace_spans,
+)
 
 
 def _scope_paragraphs(doc, scope: str):
@@ -27,45 +29,16 @@ def _scope_paragraphs(doc, scope: str):
 
 
 def _replace_paragraph_text(paragraph, regex, replacement: str) -> int:
-    runs = paragraph.runs
-    if not runs:
+    if not paragraph.runs:
         return 0
-    texts = [run.text for run in runs]
-    full = "".join(texts)
+    full = "".join(run.text for run in paragraph.runs)
     matches = list(regex.finditer(full))
     if not matches:
         return 0
     if any(match.start() == match.end() for match in matches):
         raise common.ToolError("find 不能匹配空字符串，请改写正则")
 
-    new_texts = list(texts)
-    offsets = []
-    position = 0
-    for text in texts:
-        offsets.append((position, position + len(text)))
-        position += len(text)
-
-    for match in reversed(matches):
-        start, end = match.start(), match.end()
-        first = next(i for i, (_, right) in enumerate(offsets) if right > start)
-        for index, (left, right) in enumerate(offsets):
-            if right <= start or left >= end:
-                continue
-            local_start = max(start, left) - left
-            local_end = min(end, right) - left
-            if index == first:
-                new_texts[index] = (
-                    new_texts[index][:local_start]
-                    + replacement
-                    + new_texts[index][local_end:]
-                )
-            else:
-                new_texts[index] = new_texts[index][:local_start] + new_texts[index][local_end:]
-
-    for run, text in zip(runs, new_texts):
-        if run.text != text:
-            run.text = text
-    return len(matches)
+    return replace_spans(paragraph, matches, lambda _: replacement)
 
 
 def _find_body_paragraph(doc, selector):
@@ -156,5 +129,4 @@ def word_edit(args: dict) -> dict:
         "output": str(output),
         "operation": operation,
         "changed": changed,
-        "warnings": [],
     }

@@ -7,6 +7,7 @@ from openpyxl.utils.cell import coordinate_to_tuple
 import common
 from excel.shared import (
     _open, _ensure_xlsx, _resolve_sheet, _cell_value, check_lossy, _row_values,
+    header_names,
 )
 
 
@@ -36,11 +37,8 @@ def _find_header(worksheet, names: list, header_rows: int):
 
 def _header_map(worksheet, header_end: int, warnings: list) -> dict:
     header_map = {}
-    for index, value in enumerate(_row_values(worksheet, header_end), start=1):
-        if value is None or str(value).strip() == "":
-            name = get_column_letter(index)
-        else:
-            name = str(value).strip()
+    names = header_names(_row_values(worksheet, header_end))
+    for index, name in enumerate(names, start=1):
         if name in header_map:
             warnings.append(f"表头重复：{name}，按第一列写入")
         else:

@@ -4,7 +4,9 @@ from datetime import date, datetime, time
 from openpyxl.utils import get_column_letter
 
 import common
-from excel.shared import _open, _cell_value, _resolve_sheet, _parse_range, _ensure_xlsx
+from excel.shared import (
+    _open, _cell_value, _resolve_sheet, _parse_range, _ensure_xlsx, header_names,
+)
 
 
 def excel_inspect(args: dict) -> dict:
@@ -116,17 +118,12 @@ def excel_read(args: dict) -> dict:
                 max_col=max_col,
                 values_only=True,
             ), ())
-            headers = []
+            headers = header_names(header_values, min_col)
             seen = set()
-            for index, value in enumerate(header_values):
-                if value is None or str(value).strip() == "":
-                    name = get_column_letter(min_col + index)
-                else:
-                    name = str(value).strip()
+            for name in headers:
                 if name in seen:
                     raise common.ToolError(f"表头重复：{name}")
                 seen.add(name)
-                headers.append(name)
 
             if columns:
                 missing = [name for name in columns if name not in seen]
@@ -178,6 +175,11 @@ def excel_profile(args: dict) -> dict:
     range_ref = common.opt_str(args, "range")
     has_header = common.opt_bool(args, "has_header", True)
     header_row = common.opt_int(args, "header_row", 1)
+    max_rows = args.get("max_rows")
+    if max_rows is not None:
+        max_rows = common.opt_int(args, "max_rows", 0)
+        if max_rows < 1:
+            raise common.ToolError("max_rows 必须是正整数")
 
     workbook = _open(path, data_only=True)
     try:
@@ -198,17 +200,12 @@ def excel_profile(args: dict) -> dict:
                 max_col=max_col,
                 values_only=True,
             ), ())
-            names = []
+            names = header_names(header_values, min_col)
             seen = set()
-            for index, value in enumerate(header_values):
-                if _is_empty(value):
-                    name = get_column_letter(min_col + index)
-                else:
-                    name = str(value).strip()
+            for name in names:
                 if name in seen:
                     raise common.ToolError(f"表头重复：{name}")
                 seen.add(name)
-                names.append(name)
             data_start = header_row + 1
         else:
             names = [
@@ -232,6 +229,10 @@ def excel_profile(args: dict) -> dict:
             max_col=max_col,
             values_only=True,
         ):
+            if max_rows is not None and rows >= max_rows:
+                raise common.ToolError(
+                    f"统计行数超过 max_rows={max_rows}，请缩小 range 或放大 max_rows"
+                )
             rows += 1
             for index, value in enumerate(values):
                 if _is_empty(value):
