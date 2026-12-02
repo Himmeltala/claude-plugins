@@ -31,8 +31,8 @@ MCP 服务名 `db`，工具前缀 `db_`。连接信息随调用传，不依赖�
 | `db_add_connection` | 注册连接到内存 |
 | `db_remove_connection` | 移除内存中的连接 |
 | `db_ping` | 测连接、看产品与版本 |
-| `db_query` | 查询，返回列名与行，默认最多 200 行 |
-| `db_execute` | DDL/DML，返回影响行数；SELECT 也返回结果集 |
+| `db_query` | 只执行返回结果集的语句（SELECT、SHOW、EXPLAIN 等），默认最多 200 行 |
+| `db_execute` | DDL/DML，单条语句自动提交；SELECT 也返回结果集 |
 | `db_list_tables` | 表与视图 |
 | `db_describe_table` | 字段、类型、长度、可空、默认值 |
 | `db_list_schemas` | schema 列表 |
@@ -44,6 +44,9 @@ MCP 服务名 `db`，工具前缀 `db_`。连接信息随调用传，不依赖�
 3. 只读优先：`db_query` / `db_list_tables` / `db_describe_table`
 4. 写操作前先 `SELECT` 确认影响范围；`db_execute` 执行 DDL/DML
 5. 大表查询带 `WHERE` 与 `maxRows`，不要全表拉取
+6. 返回 `truncated: true` 表示还有未取完的行，按 `maxRows` 分页继续
+
+`db_query` 不接受 DML/DDL，写入统一走 `db_execute`。`db_execute` 每次只执行一条语句，自动提交；需要事务时在 SQL 里显式 `START TRANSACTION` 并自行提交或回滚。
 
 ## 安全
 

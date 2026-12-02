@@ -10,119 +10,105 @@ import java.util.*;
  *
  * @author zhengrenfu
  * @since 2026-11-27
- * @version 0.1.0
+ * @version 0.2.1
  */
 public class DbCli {
     public static void main(String[] args) throws Exception {
         String input = new String(System.in.readAllBytes(), "UTF-8");
-        Map<String, Object> req = (Map<String, Object>) Json.parse(input);
         Map<String, Object> out = new LinkedHashMap<>();
         try {
-            Class.forName("com.mysql.cj.jdbc.Driver");
-        } catch (Throwable ignored) {}
-        try {
-            Class.forName("com.xugu.cloudjdbc.Driver");
-        } catch (Throwable ignored) {}
+            Map<String, Object> req = (Map<String, Object>) Json.parse(input);
+            try {
+                Class.forName("com.mysql.cj.jdbc.Driver");
+            } catch (Throwable ignored) {}
+            try {
+                Class.forName("com.xugu.cloudjdbc.Driver");
+            } catch (Throwable ignored) {}
 
-        String type = str(req.get("type"), "mysql");
-        String url = str(req.get("url"), null);
-        if (url == null) {
-            if ("xugu".equalsIgnoreCase(type)) {
-                url = "jdbc:xugu://" + str(req.get("host"), "127.0.0.1") + ":" + str(req.get("port"), "5138")
-                        + "/" + str(req.get("database"), "") + "?char_set=utf8";
-            } else {
-                url = "jdbc:mysql://" + str(req.get("host"), "127.0.0.1") + ":" + str(req.get("port"), "3306")
-                        + "/" + str(req.get("database"), "") + "?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8";
+            String type = str(req.get("type"), "mysql");
+            String url = str(req.get("url"), null);
+            if (url == null) {
+                if ("xugu".equalsIgnoreCase(type)) {
+                    url = "jdbc:xugu://" + str(req.get("host"), "127.0.0.1") + ":" + str(req.get("port"), "5138")
+                            + "/" + str(req.get("database"), "") + "?char_set=utf8";
+                } else {
+                    url = "jdbc:mysql://" + str(req.get("host"), "127.0.0.1") + ":" + str(req.get("port"), "3306")
+                            + "/" + str(req.get("database"), "")
+                            + "?sslMode=PREFERRED&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8";
+                }
             }
-        }
-        String user = str(req.get("user"), "");
-        String password = str(req.get("password"), "");
-        String action = str(req.get("action"), "query");
+            String user = str(req.get("user"), "");
+            String password = str(req.get("password"), "");
+            String action = str(req.get("action"), "");
 
-        try (Connection conn = DriverManager.getConnection(url, user, password)) {
-            conn.setAutoCommit(true);
-            out.put("ok", true);
-            out.put("type", type);
-            switch (action) {
-                case "ping": {
-                    out.put("valid", conn.isValid(5));
-                    out.put("product", conn.getMetaData().getDatabaseProductName());
-                    out.put("version", conn.getMetaData().getDatabaseProductVersion());
-                    break;
-                }
-                case "list_tables": {
-                    List<Object> rows = new ArrayList<>();
-                    String schema = str(req.get("schema"), null);
-                    String catalog = "mysql".equalsIgnoreCase(type) ? str(req.get("database"), null) : null;
-                    try (ResultSet rs = conn.getMetaData().getTables(catalog, schema, "%", new String[]{"TABLE", "VIEW"})) {
-                        while (rs.next()) {
-                            Map<String, Object> m = new LinkedHashMap<>();
-                            m.put("schema", rs.getString("TABLE_SCHEM"));
-                            m.put("name", rs.getString("TABLE_NAME"));
-                            m.put("type", rs.getString("TABLE_TYPE"));
-                            rows.add(m);
-                        }
+            try (Connection conn = DriverManager.getConnection(url, user, password)) {
+                conn.setAutoCommit(true);
+                out.put("ok", true);
+                out.put("type", type);
+                switch (action) {
+                    case "ping": {
+                        out.put("valid", conn.isValid(5));
+                        out.put("product", conn.getMetaData().getDatabaseProductName());
+                        out.put("version", conn.getMetaData().getDatabaseProductVersion());
+                        break;
                     }
-                    out.put("tables", rows);
-                    break;
-                }
-                case "describe_table": {
-                    List<Object> rows = new ArrayList<>();
-                    String table = str(req.get("table"), null);
-                    String schema = str(req.get("schema"), null);
-                    String catalog = "mysql".equalsIgnoreCase(type) ? str(req.get("database"), null) : null;
-                    try (ResultSet rs = conn.getMetaData().getColumns(catalog, schema, table, "%")) {
-                        while (rs.next()) {
-                            Map<String, Object> m = new LinkedHashMap<>();
-                            m.put("name", rs.getString("COLUMN_NAME"));
-                            m.put("type", rs.getString("TYPE_NAME"));
-                            m.put("size", rs.getInt("COLUMN_SIZE"));
-                            m.put("nullable", rs.getInt("NULLABLE") == DatabaseMetaData.columnNullable);
-                            m.put("default", rs.getString("COLUMN_DEF"));
-                            rows.add(m);
+                    case "list_tables": {
+                        List<Object> rows = new ArrayList<>();
+                        String schema = str(req.get("schema"), null);
+                        String catalog = "mysql".equalsIgnoreCase(type) ? str(req.get("database"), null) : null;
+                        try (ResultSet rs = conn.getMetaData().getTables(catalog, schema, "%", new String[]{"TABLE", "VIEW"})) {
+                            while (rs.next()) {
+                                Map<String, Object> m = new LinkedHashMap<>();
+                                m.put("schema", rs.getString("TABLE_SCHEM"));
+                                m.put("name", rs.getString("TABLE_NAME"));
+                                m.put("type", rs.getString("TABLE_TYPE"));
+                                rows.add(m);
+                            }
                         }
+                        out.put("tables", rows);
+                        break;
                     }
-                    out.put("columns", rows);
-                    break;
-                }
-                case "list_schemas": {
-                    List<Object> rows = new ArrayList<>();
-                    try (ResultSet rs = conn.getMetaData().getSchemas()) {
-                        while (rs.next()) rows.add(rs.getString("TABLE_SCHEM"));
-                    }
-                    out.put("schemas", rows);
-                    break;
-                }
-                default: {
-                    String sql = str(req.get("sql"), null);
-                    if (sql == null || sql.trim().isEmpty()) throw new IllegalArgumentException("sql 不能为空");
-                    List<Object> params = (List<Object>) req.get("params");
-                    try (PreparedStatement ps = conn.prepareStatement(sql)) {
-                        if (params != null) {
-                            for (int i = 0; i < params.size(); i++) ps.setObject(i + 1, params.get(i));
+                    case "describe_table": {
+                        List<Object> rows = new ArrayList<>();
+                        String table = str(req.get("table"), null);
+                        String schema = str(req.get("schema"), null);
+                        String catalog = "mysql".equalsIgnoreCase(type) ? str(req.get("database"), null) : null;
+                        try (ResultSet rs = conn.getMetaData().getColumns(catalog, schema, table, "%")) {
+                            while (rs.next()) {
+                                Map<String, Object> m = new LinkedHashMap<>();
+                                m.put("name", rs.getString("COLUMN_NAME"));
+                                m.put("type", rs.getString("TYPE_NAME"));
+                                m.put("size", rs.getInt("COLUMN_SIZE"));
+                                m.put("nullable", rs.getInt("NULLABLE") == DatabaseMetaData.columnNullable);
+                                m.put("default", rs.getString("COLUMN_DEF"));
+                                rows.add(m);
+                            }
                         }
-                        boolean hasRs = ps.execute();
-                        if (hasRs) {
-                            try (ResultSet rs = ps.getResultSet()) {
-                                ResultSetMetaData md = rs.getMetaData();
-                                int n = md.getColumnCount();
-                                List<String> cols = new ArrayList<>();
-                                for (int i = 1; i <= n; i++) cols.add(md.getColumnLabel(i));
-                                int maxRows = intVal(req.get("maxRows"), 200);
-                                List<Object> rows = new ArrayList<>();
-                                while (rs.next() && rows.size() < maxRows) {
-                                    List<Object> row = new ArrayList<>();
-                                    for (int i = 1; i <= n; i++) row.add(normalize(rs.getObject(i)));
-                                    rows.add(row);
-                                }
-                                out.put("columns", cols);
-                                out.put("rows", rows);
-                                out.put("rowCount", rows.size());
+                        out.put("columns", rows);
+                        break;
+                    }
+                    case "list_schemas": {
+                        List<Object> rows = new ArrayList<>();
+                        if ("mysql".equalsIgnoreCase(type)) {
+                            try (ResultSet rs = conn.getMetaData().getCatalogs()) {
+                                while (rs.next()) rows.add(rs.getString("TABLE_CAT"));
                             }
                         } else {
-                            out.put("updateCount", ps.getUpdateCount());
+                            try (ResultSet rs = conn.getMetaData().getSchemas()) {
+                                while (rs.next()) rows.add(rs.getString("TABLE_SCHEM"));
+                            }
                         }
+                        out.put("schemas", rows);
+                        break;
                     }
+                    case "query":
+                        runSql(conn, req, out, true);
+                        break;
+                    case "execute":
+                        runSql(conn, req, out, false);
+                        break;
+                    default:
+                        throw new IllegalArgumentException("未知 action：" + action);
                 }
             }
         } catch (Throwable e) {
@@ -132,6 +118,59 @@ public class DbCli {
         }
         System.out.write(Json.stringify(out).getBytes("UTF-8"));
         System.out.flush();
+    }
+
+    static void runSql(Connection conn, Map<String, Object> req, Map<String, Object> out, boolean queryOnly) throws SQLException {
+        String sql = str(req.get("sql"), null);
+        if (sql == null || sql.trim().isEmpty()) throw new IllegalArgumentException("sql 不能为空");
+        try {
+            conn.setReadOnly(queryOnly);
+        } catch (SQLException ignored) {}
+        List<Object> params = (List<Object>) req.get("params");
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            if (params != null) {
+                for (int i = 0; i < params.size(); i++) ps.setObject(i + 1, params.get(i));
+            }
+            if (queryOnly) {
+                try (ResultSet rs = ps.executeQuery()) {
+                    writeResultSet(rs, req, out);
+                }
+                return;
+            }
+            boolean hasRs = ps.execute();
+            if (hasRs) {
+                try (ResultSet rs = ps.getResultSet()) {
+                    writeResultSet(rs, req, out);
+                }
+            } else {
+                out.put("updateCount", ps.getUpdateCount());
+            }
+        }
+    }
+
+    static void writeResultSet(ResultSet rs, Map<String, Object> req, Map<String, Object> out) throws SQLException {
+        ResultSetMetaData md = rs.getMetaData();
+        int n = md.getColumnCount();
+        List<String> cols = new ArrayList<>();
+        for (int i = 1; i <= n; i++) cols.add(md.getColumnLabel(i));
+        int maxRows = intVal(req.get("maxRows"), 200);
+        if (maxRows < 0) maxRows = 200;
+        List<Object> rows = new ArrayList<>();
+        boolean truncated = false;
+        while (rs.next()) {
+            if (rows.size() >= maxRows) {
+                truncated = true;
+                break;
+            }
+            List<Object> row = new ArrayList<>();
+            for (int i = 1; i <= n; i++) row.add(normalize(rs.getObject(i)));
+            rows.add(row);
+        }
+        out.put("columns", cols);
+        out.put("rows", rows);
+        out.put("rowCount", rows.size());
+        out.put("maxRows", maxRows);
+        out.put("truncated", truncated);
     }
 
     static Object normalize(Object v) {

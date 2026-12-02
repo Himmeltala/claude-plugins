@@ -51,7 +51,7 @@ MCP 自动在 `~/.m2/repository` 找：
 
 ## JDBC URL 规则
 
-- MySQL：`jdbc:mysql://host:port/db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8`
+- MySQL：`jdbc:mysql://host:port/db?sslMode=PREFERRED&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8`。优先 TLS，服务器不支持时回退明文；需要强制 TLS 时用 `sslMode=REQUIRED`。
 - 虚谷：`jdbc:xugu://host:port/DB?char_set=utf8`
 
 ## 安全

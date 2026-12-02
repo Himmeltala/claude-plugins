@@ -7,7 +7,7 @@
  * @FilePath: \plugins\database\mcp\db-server.mjs
  * @Description: 数据库 MCP 服务，通过 Java JDBC 桥执行 MySQL 与虚谷的查询、DDL、表结构查看。
  */
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -15,7 +15,19 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const CLI_JAR = path.join(HERE, '..', 'tools', 'DbCli.jar')
+const PLUGIN_ROOT = path.join(HERE, '..')
+const CLI_JAR = path.join(PLUGIN_ROOT, 'tools', 'DbCli.jar')
+
+function readVersion() {
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, '.claude-plugin', 'plugin.json'), 'utf8'))
+    return manifest.version || '0.0.0'
+  } catch {
+    return '0.0.0'
+  }
+}
+
+const VERSION = readVersion()
 
 function loadConnections() {
   try {
@@ -38,23 +50,51 @@ function findJars(dir) {
   return out
 }
 
+function compareVersions(a, b) {
+  const pick = (file) => {
+    const match = path.basename(file).match(/(\d+(?:\.\d+)*)\.jar$/)
+    return match ? match[1].split('.').map(Number) : [0]
+  }
+  const left = pick(a)
+  const right = pick(b)
+  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
+    const diff = (left[i] || 0) - (right[i] || 0)
+    if (diff) return diff
+  }
+  return 0
+}
+
 function driverClasspath() {
   const parts = []
   if (process.env.DB_JDBC_CLASSPATH) parts.push(...process.env.DB_JDBC_CLASSPATH.split(path.delimiter).filter(Boolean))
   const m2 = path.join(os.homedir(), '.m2', 'repository')
-  const xugu = findJars(path.join(m2, 'com', 'xugu', 'xugu-jdbc')).filter((p) => p.endsWith('.jar')).sort().pop()
+  const xugu = findJars(path.join(m2, 'com', 'xugu', 'xugu-jdbc')).filter((p) => p.endsWith('.jar')).sort(compareVersions).pop()
   const mysql = [
     ...findJars(path.join(m2, 'com', 'mysql', 'mysql-connector-j')),
     ...findJars(path.join(m2, 'mysql', 'mysql-connector-java')),
-  ].filter((p) => p.endsWith('.jar')).sort().pop()
+  ].filter((p) => p.endsWith('.jar')).sort(compareVersions).pop()
   if (xugu) parts.push(xugu)
   if (mysql) parts.push(mysql)
   return parts
 }
 
+const DRIVER_CLASSPATH = driverClasspath()
+
+if (!fs.existsSync(CLI_JAR)) {
+  console.error('database MCP 找不到 JDBC 桥：' + CLI_JAR)
+  process.exit(2)
+}
+if (spawnSync('java', ['-version'], { stdio: 'ignore' }).error) {
+  console.error('database MCP 需要 java（JDK 8 及以上）')
+  process.exit(2)
+}
+if (DRIVER_CLASSPATH.length === 0) {
+  console.error('警告：未在 ~/.m2 找到 JDBC 驱动，可用 DB_JDBC_CLASSPATH 指定')
+}
+
 function runCli(req) {
   return new Promise((resolve, reject) => {
-    const cp = [CLI_JAR, ...driverClasspath()].join(path.delimiter)
+    const cp = [CLI_JAR, ...DRIVER_CLASSPATH].join(path.delimiter)
     const child = spawn('java', ['-cp', cp, 'DbCli'], { stdio: ['pipe', 'pipe', 'pipe'] })
     let out = ''
     let err = ''
@@ -215,6 +255,10 @@ async function runTool(name, args) {
 
 function sendMsg(obj) { process.stdout.write(JSON.stringify(obj) + '\n') }
 
+function sendToolResult(id, text, isError = false) {
+  sendMsg({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text }], isError } })
+}
+
 let buffer = ''
 process.stdin.setEncoding('utf8')
 process.stdin.on('data', async (chunk) => {
@@ -225,24 +269,34 @@ process.stdin.on('data', async (chunk) => {
     buffer = buffer.slice(idx + 1)
     if (!line) continue
     let msg
-    try { msg = JSON.parse(line) } catch { continue }
+    try {
+      msg = JSON.parse(line)
+    } catch {
+      sendMsg({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'JSON 解析失败' } })
+      continue
+    }
     if (msg.id === undefined) continue
     try {
       if (msg.method === 'initialize') {
-        sendMsg({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'db', version: '0.1.0' } } })
+        const protocolVersion = (msg.params && msg.params.protocolVersion) || '2024-11-05'
+        sendMsg({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'db', version: VERSION } } })
       } else if (msg.method === 'tools/list') {
         sendMsg({ jsonrpc: '2.0', id: msg.id, result: { tools } })
       } else if (msg.method === 'tools/call') {
         const { name, arguments: args = {} } = msg.params || {}
-        const result = await runTool(name, args)
-        sendMsg({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result, null, 2) }] } })
+        try {
+          const result = await runTool(name, args)
+          sendToolResult(msg.id, typeof result === 'string' ? result : JSON.stringify(result, null, 2))
+        } catch (e) {
+          sendToolResult(msg.id, e.message || '工具执行失败', true)
+        }
       } else if (msg.method === 'ping') {
         sendMsg({ jsonrpc: '2.0', id: msg.id, result: {} })
       } else {
         sendMsg({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not found: ' + msg.method } })
       }
     } catch (e) {
-      sendMsg({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: e.message } })
+      sendMsg({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: e.message } })
     }
   }
 })
