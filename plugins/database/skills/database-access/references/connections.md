@@ -37,6 +37,7 @@
 | host / port | 地址与端口 |
 | database | MySQL 库名；虚谷为数据库名（如 SYSTEM） |
 | user / password | 账号 |
+| passwordEnv | 可选，从该环境变量读密码，优先于 password |
 | url | 可选，直接给完整 JDBC URL，优先于拼接 |
 | schema | 可选，默认 schema |
 

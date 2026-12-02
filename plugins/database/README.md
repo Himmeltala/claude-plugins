@@ -4,8 +4,8 @@ MySQL 与虚谷数据库 MCP + Skill，避免每次临时写连接脚本。
 
 ## 安装
 
-```
-/plugin install database@himmeltala-claude-plugins
+```bash
+claude plugin install database@himmeltala-claude-plugins
 ```
 
 ## 连接方式
@@ -25,7 +25,7 @@ MySQL 与虚谷数据库 MCP + Skill，避免每次临时写连接脚本。
 ## 行为
 
 - `db_query` 只执行返回结果集的语句（SELECT、SHOW、EXPLAIN 等）；DML/DDL 用 `db_execute`。
-- 结果超过 `maxRows` 时返回 `truncated: true`，按页继续取；`maxRows` 上限 5000，超出直接报错。
+- 结果超过 `maxRows` 时返回 `truncated: true`，按页继续取；`maxRows` 上限 5000，超出直接报错。`db_execute` 的 SELECT 结果同样受 `maxRows` 限制。
 - `db_query` 返回 `readOnlyEnforced`；为 false 时驱动未确认只读设置，只靠 `executeQuery` 拦截写入。
 - MySQL 默认 `sslMode=PREFERRED`，优先 TLS，服务器不支持时回退明文；强制 TLS 用 `sslMode=REQUIRED`。
 - 每次调用新建连接，只执行一条语句并自动提交；不跨调用保留事务，多语句原子操作不在本工具范围。

@@ -9,7 +9,7 @@ MCP 服务名 `db`，工具前缀 `db_`。连接信息随调用传，不依赖�
 
 ## 连接
 
-每个工具都接受这些参数：
+数据库执行类工具（`db_ping`、`db_query`、`db_execute`、`db_list_tables`、`db_describe_table`、`db_list_schemas`）接受这些参数。`db_add_connection` 直接给连接参数，`db_list_connections` 与 `db_remove_connection` 不用连接参数。
 
 - `connection`：已注册连接名（可选）
 - `type`：`mysql` 或 `xugu`，默认 `mysql`
@@ -32,10 +32,10 @@ MCP 服务名 `db`，工具前缀 `db_`。连接信息随调用传，不依赖�
 | `db_remove_connection` | 移除内存中的连接 |
 | `db_ping` | 测连接、看产品与版本 |
 | `db_query` | 只执行返回结果集的语句（SELECT、SHOW、EXPLAIN 等），默认最多 200 行 |
-| `db_execute` | DDL/DML，单条语句自动提交；SELECT 也返回结果集 |
+| `db_execute` | DDL/DML，单条语句自动提交；SELECT 也返回结果集，同样受 `maxRows` 限制 |
 | `db_list_tables` | 表与视图 |
 | `db_describe_table` | 字段、类型、长度、可空、默认值 |
-| `db_list_schemas` | schema 列表 |
+| `db_list_schemas` | schema 列表；MySQL 返回库名 |
 
 ## 使用顺序
 

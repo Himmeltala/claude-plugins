@@ -65,8 +65,9 @@ function compareVersions(a, b) {
 }
 
 function driverClasspath() {
+  const explicit = (process.env.DB_JDBC_CLASSPATH || '').split(path.delimiter).filter(Boolean)
+  if (explicit.length > 0) return explicit
   const parts = []
-  if (process.env.DB_JDBC_CLASSPATH) parts.push(...process.env.DB_JDBC_CLASSPATH.split(path.delimiter).filter(Boolean))
   const m2 = path.join(os.homedir(), '.m2', 'repository')
   const xugu = findJars(path.join(m2, 'com', 'xugu', 'xugu-jdbc')).filter((p) => p.endsWith('.jar')).sort(compareVersions).pop()
   const mysql = [
@@ -204,7 +205,12 @@ const tools = [
     description: '执行 DDL/DML，返回影响行数；SELECT 仍返回结果集',
     inputSchema: {
       type: 'object',
-      properties: { ...connProps, sql: { type: 'string' }, params: { type: 'array' } },
+      properties: {
+        ...connProps,
+        sql: { type: 'string' },
+        params: { type: 'array' },
+        maxRows: { type: 'number', description: 'SELECT 结果的返回行数上限，默认 200，最大 5000' },
+      },
       required: ['sql'],
     },
   },
@@ -264,45 +270,52 @@ function sendToolResult(id, text, isError = false) {
   sendMsg({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text }], isError } })
 }
 
+async function handleLine(line) {
+  let msg
+  try {
+    msg = JSON.parse(line)
+  } catch {
+    sendMsg({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'JSON 解析失败' } })
+    return
+  }
+  if (msg.id === undefined) return
+  try {
+    if (msg.method === 'initialize') {
+      const protocolVersion = (msg.params && msg.params.protocolVersion) || '2024-11-05'
+      sendMsg({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'db', version: VERSION } } })
+    } else if (msg.method === 'tools/list') {
+      sendMsg({ jsonrpc: '2.0', id: msg.id, result: { tools } })
+    } else if (msg.method === 'tools/call') {
+      const { name, arguments: args = {} } = msg.params || {}
+      try {
+        const result = await runTool(name, args)
+        sendToolResult(msg.id, typeof result === 'string' ? result : JSON.stringify(result, null, 2))
+      } catch (e) {
+        sendToolResult(msg.id, e.message || '工具执行失败', true)
+      }
+    } else if (msg.method === 'ping') {
+      sendMsg({ jsonrpc: '2.0', id: msg.id, result: {} })
+    } else {
+      sendMsg({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not found: ' + msg.method } })
+    }
+  } catch (e) {
+    sendMsg({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: e.message } })
+  }
+}
+
 let buffer = ''
+let queue = Promise.resolve()
 process.stdin.setEncoding('utf8')
-process.stdin.on('data', async (chunk) => {
+process.stdin.on('data', (chunk) => {
   buffer += chunk
   let idx
   while ((idx = buffer.indexOf('\n')) >= 0) {
     const line = buffer.slice(0, idx).trim()
     buffer = buffer.slice(idx + 1)
     if (!line) continue
-    let msg
-    try {
-      msg = JSON.parse(line)
-    } catch {
-      sendMsg({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'JSON 解析失败' } })
-      continue
-    }
-    if (msg.id === undefined) continue
-    try {
-      if (msg.method === 'initialize') {
-        const protocolVersion = (msg.params && msg.params.protocolVersion) || '2024-11-05'
-        sendMsg({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'db', version: VERSION } } })
-      } else if (msg.method === 'tools/list') {
-        sendMsg({ jsonrpc: '2.0', id: msg.id, result: { tools } })
-      } else if (msg.method === 'tools/call') {
-        const { name, arguments: args = {} } = msg.params || {}
-        try {
-          const result = await runTool(name, args)
-          sendToolResult(msg.id, typeof result === 'string' ? result : JSON.stringify(result, null, 2))
-        } catch (e) {
-          sendToolResult(msg.id, e.message || '工具执行失败', true)
-        }
-      } else if (msg.method === 'ping') {
-        sendMsg({ jsonrpc: '2.0', id: msg.id, result: {} })
-      } else {
-        sendMsg({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not found: ' + msg.method } })
-      }
-    } catch (e) {
-      sendMsg({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: e.message } })
-    }
+    queue = queue.then(() => handleLine(line)).catch((e) => {
+      console.error('请求处理失败：' + (e && e.message ? e.message : e))
+    })
   }
 })
 process.stdin.resume()

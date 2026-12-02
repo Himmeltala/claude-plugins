@@ -10,7 +10,7 @@ import java.util.*;
  *
  * @author zhengrenfu
  * @since 2026-11-27
- * @version 0.2.2
+ * @version 0.2.3
  */
 public class DbCli {
     static final int MAX_ROWS_LIMIT = 5000;
@@ -76,6 +76,9 @@ public class DbCli {
                     case "describe_table": {
                         List<Object> rows = new ArrayList<>();
                         String table = str(req.get("table"), null);
+                        if (table == null || table.trim().isEmpty()) {
+                            throw new IllegalArgumentException("table 不能为空");
+                        }
                         String schema = str(req.get("schema"), null);
                         String catalog = "mysql".equalsIgnoreCase(type) ? str(req.get("database"), null) : null;
                         try (ResultSet rs = conn.getMetaData().getColumns(catalog, schema, table, "%")) {

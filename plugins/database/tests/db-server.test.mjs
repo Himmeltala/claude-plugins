@@ -67,7 +67,7 @@ test('initialize reports plugin version and tools list', async () => {
       params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '0' } },
     })
     assert.equal(init.result.serverInfo.name, 'db')
-    assert.equal(init.result.serverInfo.version, '0.2.2')
+    assert.equal(init.result.serverInfo.version, '0.2.3')
 
     const listing = await server.request({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
     assert.deepEqual(listing.result.tools.map((tool) => tool.name).sort(), TOOL_NAMES)
