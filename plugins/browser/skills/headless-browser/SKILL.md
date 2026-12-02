@@ -44,7 +44,8 @@ MCP 服务名 `chromium`，工具前缀 `browser_`。一个 MCP 服务共用一�
 
 ## 元素截图与 PDF
 
-- `browser_screenshot_element` 只截指定元素，自动滚入视野；只支持主页面。
+- `browser_screenshot_element` 只截指定元素，自动滚入视野；只支持主页面。小元素可传 `scale` 放大输出。
+- `browser_save_image` 按 `img` 或 `canvas` 的原图尺寸保存，适合二维码、验证码、图表；跨域图片可能读取失败，改用元素截图加 `scale`。
 - `browser_pdf` 把整页打印为 PDF，支持 `landscape`、`printBackground`、`format`。
 
 ## 接口响应
@@ -65,10 +66,10 @@ MCP 服务名 `chromium`，工具前缀 `browser_`。一个 MCP 服务共用一�
 
 ## 点击与操作验证
 
-- `browser_click` 返回 `matches`（候选数）与 `matched`（标签、文本、href、class），点错元素能立刻发现；多个候选用 `index` 选。
+- `browser_click` 返回 `matches`（候选数）与 `matched`（标签、文本、href、class），点错元素能立刻发现；多个候选用 `index` 选。按文字查找时优先最内层最小可见元素，减少命中大容器。
 - 操作后要等结果，传 `expectText` 或 `expectSelector`，超时返回 `expectFound: false`，不必再单独 eval。
 - `target="_blank"` 链接自动真实点击；加 `switchNewTab: true` 直接切到新页签。
-- `browser_type` 同样支持 `expectText`、`expectSelector`。
+- `browser_type` 同样支持 `expectText`、`expectSelector`；`input`、`textarea` 与 `contenteditable` 都能写，返回实际文本。
 
 ## 页签管理
 

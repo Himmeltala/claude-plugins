@@ -21,7 +21,7 @@
 
 ## 工具
 
-`browser_launch`、`browser_navigate`、`browser_new_page`、`browser_click`、`browser_hover`、`browser_key`、`browser_type`、`browser_select`、`browser_next_page`、`browser_wait_for`、`browser_text`、`browser_eval`、`browser_find`、`browser_screenshot`、`browser_screenshot_element`、`browser_screenshot_marked`、`browser_ocr`、`browser_pdf`、`browser_scroll`、`browser_upload`、`browser_set_storage`、`browser_save_storage`、`browser_load_storage`、`browser_cookie`、`browser_target`、`browser_frame`、`browser_downloads`、`browser_wait_download`、`browser_wait_for_response`、`browser_dialog`、`browser_console`、`browser_image_text`、`browser_info`、`browser_close`
+`browser_launch`、`browser_navigate`、`browser_new_page`、`browser_click`、`browser_hover`、`browser_key`、`browser_type`、`browser_select`、`browser_next_page`、`browser_wait_for`、`browser_text`、`browser_eval`、`browser_find`、`browser_screenshot`、`browser_screenshot_element`、`browser_screenshot_marked`、`browser_save_image`、`browser_ocr`、`browser_pdf`、`browser_scroll`、`browser_upload`、`browser_set_storage`、`browser_save_storage`、`browser_load_storage`、`browser_cookie`、`browser_target`、`browser_frame`、`browser_downloads`、`browser_wait_download`、`browser_wait_for_response`、`browser_dialog`、`browser_console`、`browser_image_text`、`browser_info`、`browser_close`
 
 - `browser_image_text` 用本机 tesseract 识别图片文字，默认 `chi_sim+eng`，不需要浏览器实例；需先安装 `tesseract-ocr` 与中文语言包，可用 `TESSERACT_BIN` 覆盖路径
 
@@ -49,6 +49,9 @@
 
 实战增强：
 
+- `browser_type` 支持 `contenteditable` 编辑器，走真实文本插入，编辑器状态与输入事件同步；`clear` 默认替换原内容，返回实际文本
+- 按文字点击时优先最内层最小可见元素，避免命中包住目标的大容器
+- `browser_screenshot_element` 支持 `scale` 放大输出；`browser_save_image` 按 `img` 或 `canvas` 原图尺寸保存，不改分辨率
 - 点击返回候选数与命中元素摘要，支持 `index`、`switchNewTab`、`expectText`、`expectSelector`。
 - `browser_target` 支持 `close`、`closeOthers`、`attach { latest }`、`attach { urlContains }`。
 - 登录态复用：`browser_launch({ storage })`、`browser_close({ instanceId, saveStorage })`。

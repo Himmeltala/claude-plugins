@@ -604,6 +604,84 @@ test('按元素截图并导出 PDF', { skip: !hasChromium }, async (t) => {
   await srv.call('browser_close', { all: true })
 })
 
+test('browser_type 支持 contenteditable，clear 会替换原文本', { skip: !hasChromium }, async (t) => {
+  const srv = await startServer(t)
+  const httpPort = await startHttp(t, (req, res) => {
+    res.setHeader('content-type', 'text/html; charset=utf-8')
+    res.end(`<div id="ed" contenteditable="true" style="min-height:24px;border:1px solid #ccc"></div><p id="out"></p>
+      <script>ed.addEventListener('input',()=>{out.textContent=ed.innerText})</script>`)
+  })
+  const a = await srv.call('browser_launch', {})
+  const { instanceId } = a
+  await srv.call('browser_navigate', { instanceId, url: `http://127.0.0.1:${httpPort}/` })
+  await srv.call('browser_type', { instanceId, selector: '#ed', text: '你好 abc' })
+  const first = await srv.call('browser_eval', { instanceId, expression: "document.querySelector('#ed').innerText.trim()" })
+  assert.equal(first, '你好 abc')
+  await srv.call('browser_type', { instanceId, selector: '#ed', text: '替换' })
+  const second = await srv.call('browser_eval', { instanceId, expression: "document.querySelector('#ed').innerText.trim()" })
+  assert.equal(second, '替换')
+  const echoed = await srv.call('browser_eval', { instanceId, expression: "document.querySelector('#out').textContent" })
+  assert.equal(echoed, '替换')
+  await srv.call('browser_close', { all: true })
+})
+
+test('按文字点击优先命中最小的可见元素', { skip: !hasChromium }, async (t) => {
+  const srv = await startServer(t)
+  const httpPort = await startHttp(t, (req, res) => {
+    res.setHeader('content-type', 'text/html; charset=utf-8')
+    res.end(`<div id="wrap">上面一大段说明文字，下面是目标<span id="hit">🌈想吃嘎嘎</span>后面还有很多无关文字</div><p id="out"></p>
+      <script>
+        wrap.onclick=()=>{out.textContent='outer'};
+        hit.onclick=(e)=>{e.stopPropagation();out.textContent='inner'};
+      </script>`)
+  })
+  const a = await srv.call('browser_launch', {})
+  const { instanceId } = a
+  await srv.call('browser_navigate', { instanceId, url: `http://127.0.0.1:${httpPort}/` })
+  const click = await srv.call('browser_click', { instanceId, text: '想吃嘎嘎' })
+  assert.equal(click.ok, true)
+  assert.equal(click.matched.tag, 'SPAN')
+  assert.equal(await srv.call('browser_eval', { instanceId, expression: "document.querySelector('#out').textContent" }), 'inner')
+  await srv.call('browser_close', { all: true })
+})
+
+test('browser_save_image 按原图尺寸保存 data URL', { skip: !hasChromium }, async (t) => {
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+  const srv = await startServer(t)
+  const httpPort = await startHttp(t, (req, res) => {
+    res.setHeader('content-type', 'text/html; charset=utf-8')
+    res.end(`<img id="q" width="20" height="20" src="data:image/png;base64,${png}">`)
+  })
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'browser-image-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const a = await srv.call('browser_launch', {})
+  const { instanceId } = a
+  await srv.call('browser_navigate', { instanceId, url: `http://127.0.0.1:${httpPort}/` })
+  const saved = await srv.call('browser_save_image', { instanceId, selector: '#q', path: path.join(dir, 'q.png') })
+  assert.deepEqual(fs.readFileSync(saved.path), Buffer.from(png, 'base64'))
+  assert.equal(saved.width, 1)
+  assert.equal(saved.height, 1)
+  await srv.call('browser_close', { all: true })
+})
+
+test('元素截图支持 scale 放大输出', { skip: !hasChromium }, async (t) => {
+  const srv = await startServer(t)
+  const httpPort = await startHttp(t, (req, res) => {
+    res.setHeader('content-type', 'text/html; charset=utf-8')
+    res.end('<div id="card" style="width:200px;height:80px;background:#ddd">卡片</div>')
+  })
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'browser-scale-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const a = await srv.call('browser_launch', {})
+  const { instanceId } = a
+  await srv.call('browser_navigate', { instanceId, url: `http://127.0.0.1:${httpPort}/` })
+  const shot = await srv.call('browser_screenshot_element', { instanceId, selector: '#card', path: path.join(dir, 'card.png'), scale: 2 })
+  const buf = fs.readFileSync(shot.path)
+  assert.equal(buf.readUInt32BE(16), 400)
+  assert.equal(buf.readUInt32BE(20), 160)
+  await srv.call('browser_close', { all: true })
+})
+
 test('能等待接口响应并记录 500 到控制台', { skip: !hasChromium }, async (t) => {
   const srv = await startServer(t)
   const httpPort = await startHttp(t, (req, res) => {

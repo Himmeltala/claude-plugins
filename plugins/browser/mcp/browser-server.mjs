@@ -863,8 +863,16 @@ function clickFindExpr(args, trusted, index) {
     ${MATCH_SUMMARY};
     const target = norm(${JSON.stringify(args.text)});
     const all = ${list};
-    let candidates = all.filter(e => norm(e.innerText) === target);
-    if (!candidates.length) candidates = all.filter(e => norm(e.innerText).includes(target) && e.offsetParent !== null);
+    const visible = (e) => e.getClientRects().length > 0;
+    const area = (e) => { const r = e.getBoundingClientRect(); return Math.max(1, r.width * r.height) };
+    let candidates = all.filter(e => norm(e.innerText) === target && visible(e));
+    if (!candidates.length) {
+      candidates = all
+        .filter(e => norm(e.innerText).includes(target) && visible(e))
+        .sort((a, b) => norm(a.innerText).length - norm(b.innerText).length || area(a) - area(b));
+    } else {
+      candidates.sort((a, b) => area(a) - area(b));
+    }
     if (!candidates.length) return { count: 0, matched: null };
     const el = candidates[${index}] || candidates[0];
     el.scrollIntoView({ block: 'center' });
@@ -1018,24 +1026,48 @@ async function click(inst, args) {
 
 async function typeText(inst, args) {
   const { selector, text, clear = true, enter = false, deep = false } = args
+  const query = `${deep ? 'deepQuery' : 'document.querySelector'}(${JSON.stringify(selector)})`
   const r = await evalJs(inst, `(() => {
     ${deep ? DEEP_FNS : ''}
-    const el = ${deep ? 'deepQuery' : 'document.querySelector'}(${JSON.stringify(selector)});
+    const el = ${query};
     if (!el) return { code: 'NOT_FOUND', ok: false };
+    const editable = el.isContentEditable || el.getAttribute('contenteditable') === 'true' || el.getAttribute('contenteditable') === '';
+    if (editable) {
+      el.scrollIntoView({ block: 'center' });
+      el.focus();
+      if (${clear}) {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+      return { code: 'READY', ok: true, editable: true };
+    }
+    if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') {
+      return { code: 'NOT_EDITABLE', ok: false, hint: '元素既不是输入框也不是 contenteditable' };
+    }
     const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
     if (${clear}) setter.call(el, '');
     setter.call(el, ${JSON.stringify(text)});
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
-    return { code: 'TYPED', ok: true };
+    return { code: 'TYPED', ok: true, editable: false, value: el.value };
   })()`)
+  if (r.ok && r.editable) {
+    await frameSend(inst, 'Input.insertText', { text })
+  }
   if (enter) {
-    await frameSend(inst, 'Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    await frameSend(inst, 'Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
     await frameSend(inst, 'Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
   }
+  let actual = r.editable
+    ? await evalJs(inst, `(() => { const el = ${query}; return el ? (el.innerText || el.textContent || '') : '' })()`)
+    : r.value
+  if (r.editable) actual = actual.replace(/[\u200B-\u200D\uFEFF]/g, '')
   const expectFound = await waitExpect(inst, args)
-  return { ...status(r), ...(expectFound === undefined ? {} : { expectFound }) }
+  return { ...status(r), ...(actual === undefined ? {} : { text: actual }), ...(expectFound === undefined ? {} : { expectFound }) }
 }
 
 async function selectOption(inst, labelText, optionText, selector, deep = false) {
@@ -1512,9 +1544,10 @@ async function screenshotElement(inst, args = {}) {
     return { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height };
   })()`)
   if (!rect) throw new Error('元素不存在：' + args.selector)
+  const scale = Number(args.scale) > 0 ? Number(args.scale) : 1
   const params = {
     format: args.format === 'jpeg' ? 'jpeg' : 'png',
-    clip: { x: rect.x, y: rect.y, width: Math.max(1, rect.width), height: Math.max(1, rect.height), scale: 1 },
+    clip: { x: rect.x, y: rect.y, width: Math.max(1, rect.width), height: Math.max(1, rect.height), scale },
     captureBeyondViewport: true,
   }
   if (params.format === 'jpeg') params.quality = 80
@@ -1523,6 +1556,52 @@ async function screenshotElement(inst, args = {}) {
   await fsp.mkdir(path.dirname(target), { recursive: true })
   await fsp.writeFile(target, Buffer.from(cap.data, 'base64'))
   return { ok: true, path: target, bytes: fs.statSync(target).size, rect }
+}
+
+async function saveImage(inst, args = {}) {
+  if (!args.selector) throw new Error('selector 不能为空')
+  if (!args.path) throw new Error('path 不能为空')
+  const info = await evalJs(inst, `(async () => {
+    ${args.deep ? DEEP_FNS : ''}
+    const el = ${args.deep ? 'deepQuery' : 'document.querySelector'}(${JSON.stringify(args.selector)});
+    if (!el) return { code: 'NOT_FOUND', ok: false };
+    const toBase64 = (buffer) => {
+      const bytes = new Uint8Array(buffer);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      return btoa(bin);
+    };
+    if (el.tagName === 'CANVAS') {
+      const data = el.toDataURL('image/png');
+      return { code: 'SAVED', ok: true, mime: 'image/png', data: data.slice(data.indexOf(',') + 1), width: el.width, height: el.height };
+    }
+    if (el.tagName !== 'IMG') return { code: 'NOT_IMAGE', ok: false, hint: '只支持 img 与 canvas' };
+    const src = el.currentSrc || el.src || '';
+    const size = { width: el.naturalWidth || 0, height: el.naturalHeight || 0 };
+    if (src.startsWith('data:')) {
+      const comma = src.indexOf(',');
+      const meta = src.slice(5, comma);
+      const mime = meta.split(';')[0] || 'application/octet-stream';
+      return { code: 'SAVED', ok: true, mime, data: src.slice(comma + 1), ...size };
+    }
+    try {
+      const resp = await fetch(src, { credentials: 'include' });
+      if (!resp.ok) return { code: 'FETCH_FAILED', ok: false, status: resp.status };
+      const mime = resp.headers.get('content-type') || 'application/octet-stream';
+      return { code: 'SAVED', ok: true, mime, data: toBase64(await resp.arrayBuffer()), ...size };
+    } catch (err) {
+      return { code: 'FETCH_FAILED', ok: false, message: String(err && err.message || err) };
+    }
+  })()`)
+  if (!info.ok) {
+    if (info.code === 'NOT_FOUND') throw new Error('元素不存在：' + args.selector)
+    if (info.code === 'NOT_IMAGE') throw new Error(info.hint)
+    throw new Error('图片读取失败，可能跨域；可改用 browser_screenshot_element 的 scale 放大截图' + (info.status ? `（HTTP ${info.status}）` : ''))
+  }
+  const target = path.resolve(args.path)
+  await fsp.mkdir(path.dirname(target), { recursive: true })
+  await fsp.writeFile(target, Buffer.from(info.data, 'base64'))
+  return { ok: true, path: target, bytes: fs.statSync(target).size, width: info.width, height: info.height, mime: info.mime }
 }
 
 // printToPDF 没有 format 参数，按英寸设置纸张。
@@ -1810,11 +1889,27 @@ const registry = [
         selector: { type: 'string' },
         path: { type: 'string' },
         format: { type: 'string', enum: ['png', 'jpeg'], description: '默认 png' },
+        scale: { type: 'number', description: '输出放大倍数，默认 1；二维码等小元素可设 2 到 4' },
         deep: { type: 'boolean', description: '穿透 Shadow DOM 查找' },
       },
       required: ['selector', 'path'],
     },
     run: (inst, args) => screenshotElement(inst, args),
+  },
+  {
+    name: 'browser_save_image',
+    description: '按原图尺寸保存 img 或 canvas 的内容，不改分辨率；适合二维码、验证码、图表，跨域图片可能失败',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        instanceId: INSTANCE_ID_SCHEMA,
+        selector: { type: 'string' },
+        path: { type: 'string' },
+        deep: { type: 'boolean', description: '穿透 Shadow DOM 查找' },
+      },
+      required: ['selector', 'path'],
+    },
+    run: (inst, args) => saveImage(inst, args),
   },
   {
     name: 'browser_pdf',
