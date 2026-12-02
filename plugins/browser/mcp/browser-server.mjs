@@ -39,6 +39,7 @@ let proc = null
 let ws = null
 let sessionId = null
 let targetId = null
+let viewport = { width: 1440, height: 900 }
 let seq = 0
 const pending = new Map()
 
@@ -130,7 +131,7 @@ async function pickFreePorts(start, count, maxTries = 200) {
 // Chromium 可能只监听 127.0.0.1，也可能只监听 [::1]，两个都探。
 async function probeVersion(port) {
   for (const host of PROBE_HOSTS) {
-    try { return await (await fetch(`http://${host}:${port}/json/version`)).json() } catch {}
+    try { return await (await fetch(`http://${host}:${port}/json/version`, { signal: AbortSignal.timeout(2000) })).json() } catch {}
   }
   return null
 }
@@ -163,6 +164,7 @@ async function launch(args = {}) {
   if (proc) await close()
   const width = args.width || 1440
   const height = args.height || 900
+  viewport = { width, height }
   // 显式传 port 时只用该端口，且必须空闲，避免连到别人正在跑的 Chromium；否则找两个候选，失败再换下一个。
   let ports
   if (args.port) {
@@ -197,9 +199,14 @@ async function launch(args = {}) {
 
 async function close() {
   failPending(new Error('浏览器已关闭'))
+  const child = proc
   try { ws?.close() } catch {}
-  try { proc?.kill('SIGKILL') } catch {}
+  try { child?.kill('SIGKILL') } catch {}
   proc = null; ws = null; sessionId = null; targetId = null
+  // 等子进程真正退出再返回，否则紧接着用同一端口重启会被误判为已占用。
+  if (child && child.exitCode === null && child.signalCode === null) {
+    await Promise.race([new Promise((res) => child.once('exit', res)), sleep(3000)])
+  }
   return { ok: true }
 }
 
@@ -213,14 +220,21 @@ async function listTargets() {
 
 async function attachTarget(id) {
   if (!id) throw new Error('attach 需要 targetId')
+  if (id === targetId) return { ok: true, targetId: id, unchanged: true }
   const { targetInfos } = await send('Target.getTargets', {}, null)
   if (!targetInfos.some((t) => t.targetId === id && t.type === 'page')) throw new Error('目标不存在或不是页面：' + id)
+  const oldSid = sessionId
   const attached = await send('Target.attachToTarget', { targetId: id, flatten: true }, null)
   sessionId = attached.sessionId
   targetId = id
   await send('Page.enable')
   await send('Runtime.enable')
   await send('DOM.enable')
+  await send('Emulation.setDeviceMetricsOverride', { width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: false })
+  // 新会话就绪后再释放旧会话，避免中途失败后无可用会话。
+  if (oldSid && oldSid !== sessionId) {
+    try { await send('Target.detachFromTarget', { sessionId: oldSid }, null) } catch {}
+  }
   return { ok: true, targetId: id }
 }
 
@@ -257,36 +271,38 @@ async function waitForSelector(selector, timeoutMs = DEFAULT_TIMEOUT_MS) {
   return false
 }
 
+// 页面内共用的空白归一化，多处定位逻辑复用同一份实现。
+const PAGE_NORM_EXPR = `const norm = (s) => (s || '').replace(/\\s+/g, '')`
+
 function textClickJs(text, tagHint) {
   return `(() => {
-    const norm = s => (s || '').replace(/\\s+/g, '');
+    ${PAGE_NORM_EXPR};
     const target = norm(${JSON.stringify(text)});
     const els = [...document.querySelectorAll(${JSON.stringify(tagHint || 'button,a,li,span,div')})];
     let el = els.find(e => norm(e.innerText) === target);
     if (!el) el = els.find(e => norm(e.innerText).includes(target) && e.offsetParent !== null);
-    if (!el) return 'NOT_FOUND';
+    if (!el) return { code: 'NOT_FOUND', ok: false };
     el.scrollIntoView({block:'center'});
     el.click();
-    return 'CLICKED';
+    return { code: 'CLICKED', ok: true };
   })()`
 }
 
-// 操作结果统一带 ok / found；result 保留原取值，兼容既有调用方。
-function status(result, extra = {}) {
-  const ok = ['CLICKED', 'TYPED', 'SCROLLED', 'SELECTED', 'SELECTED_NATIVE'].includes(result)
-  return { result, ok, found: ok, ...extra }
+// 操作结果统一带 ok / found；页面脚本直接给出 code 与 ok，result 保留原取值。
+function status(r, extra = {}) {
+  return { result: r.code, ok: r.ok, found: r.ok, ...extra }
 }
 
 async function click(args) {
   if (args.selector) {
-    const r = await evalJs(`(() => { const el=document.querySelector(${JSON.stringify(args.selector)}); if(!el) return 'NOT_FOUND'; el.scrollIntoView({block:'center'}); el.click(); return 'CLICKED'; })()`)
+    const r = await evalJs(`(() => { const el=document.querySelector(${JSON.stringify(args.selector)}); if(!el) return { code: 'NOT_FOUND', ok: false }; el.scrollIntoView({block:'center'}); el.click(); return { code: 'CLICKED', ok: true }; })()`)
     return status(r, { selector: args.selector })
   }
   if (args.text) return status(await evalJs(textClickJs(args.text, args.tags)), { text: args.text })
   if (args.x !== undefined && args.y !== undefined) {
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: args.x, y: args.y, button: 'left', clickCount: 1 })
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: args.x, y: args.y, button: 'left', clickCount: 1 })
-    return status('CLICKED', { x: args.x, y: args.y })
+    return status({ code: 'CLICKED', ok: true }, { x: args.x, y: args.y })
   }
   throw new Error('click 需要 selector、text 或 x/y')
 }
@@ -295,14 +311,14 @@ async function typeText(args) {
   const { selector, text, clear = true, enter = false } = args
   const r = await evalJs(`(() => {
     const el = document.querySelector(${JSON.stringify(selector)});
-    if (!el) return 'NOT_FOUND';
+    if (!el) return { code: 'NOT_FOUND', ok: false };
     const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
     if (${clear}) setter.call(el, '');
     setter.call(el, ${JSON.stringify(text)});
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
-    return 'TYPED';
+    return { code: 'TYPED', ok: true };
   })()`)
   if (enter) {
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
@@ -313,12 +329,13 @@ async function typeText(args) {
 
 async function selectOption(labelText, optionText, selector) {
   const open = await evalJs(`(() => {
-    const norm=s=>(s||'').replace(/\\s+/g,'').toLowerCase();
+    ${PAGE_NORM_EXPR};
+    const normLower = (s) => norm(s).toLowerCase();
     let trigger=null;
     if (${JSON.stringify(selector || '')}) trigger=document.querySelector(${JSON.stringify(selector || '')});
     if (!trigger) {
       const labels=[...document.querySelectorAll('label,th,dt,span,div')]
-        .filter(e=>e.offsetParent!==null && norm(e.innerText)===norm(${JSON.stringify(labelText)}));
+        .filter(e=>e.offsetParent!==null && normLower(e.innerText)===normLower(${JSON.stringify(labelText)}));
       const label=labels[0];
       if (label) {
         const scope=label.closest('label,.form-item,.field,.field-wrap,tr,td,div')||document;
@@ -326,50 +343,50 @@ async function selectOption(labelText, optionText, selector) {
       }
       if (!trigger) trigger=document.querySelector('select,[role=combobox]');
     }
-    if (!trigger) return 'NO_TRIGGER';
+    if (!trigger) return { code: 'NO_TRIGGER', ok: false };
     if (trigger.tagName==='SELECT') {
-      const opt=[...trigger.options].find(o=>norm(o.textContent)===norm(${JSON.stringify(optionText)}));
-      if (!opt) return 'NO_OPTION';
+      const opt=[...trigger.options].find(o=>normLower(o.textContent)===normLower(${JSON.stringify(optionText)}));
+      if (!opt) return { code: 'NO_OPTION', ok: false };
       trigger.value=opt.value;
       trigger.dispatchEvent(new Event('input',{bubbles:true}));
       trigger.dispatchEvent(new Event('change',{bubbles:true}));
-      return 'SELECTED_NATIVE';
+      return { code: 'SELECTED_NATIVE', ok: true };
     }
     trigger.scrollIntoView({block:'center'});
     trigger.click();
-    return 'OPEN';
+    return { code: 'OPEN', ok: false };
   })()`)
-  if (open === 'SELECTED_NATIVE') return status(open, { labelText, optionText })
-  if (open !== 'OPEN') return status(open, { labelText, optionText })
+  if (open.code === 'SELECTED_NATIVE') return status(open, { labelText, optionText })
+  if (open.code !== 'OPEN') return status(open, { labelText, optionText })
   await sleep(700)
   const picked = await evalJs(`(() => {
-    const norm=s=>(s||'').replace(/\\s+/g,'');
+    ${PAGE_NORM_EXPR};
     const target=norm(${JSON.stringify(optionText)});
     const cands=[...document.querySelectorAll('[role=option],li,option,[data-value],.option,.dropdown-item,.select-option')]
       .filter(e=>e.offsetParent!==null);
     let el=cands.find(e=>norm(e.innerText)===target);
     if(!el) el=cands.find(e=>norm(e.innerText).includes(target));
-    if(!el) return 'NO_OPTION';
+    if(!el) return { code: 'NO_OPTION', ok: false };
     el.scrollIntoView({block:'center'});
     el.click();
-    return 'SELECTED';
+    return { code: 'SELECTED', ok: true };
   })()`)
   return status(picked, { labelText, optionText })
 }
 
 async function nextPage() {
   const r = await evalJs(`(() => {
-    const norm=s=>(s||'').replace(/\\s+/g,'');
+    ${PAGE_NORM_EXPR};
     const cands=[...document.querySelectorAll('[aria-label],[title],button,a,[role=button],.pagination-next,.next,.pager-next')];
     const isNext=e=>{
       const s=(e.getAttribute('aria-label')||'')+' '+(e.getAttribute('title')||'')+' '+(e.className||'')+' '+(e.innerText||'');
       return /下一页|下页|next|›|»|^\\s*>\\s*$/.test(s);
     };
     const el=cands.find(e=>e.offsetParent!==null && !e.disabled && e.getAttribute('aria-disabled')!=='true' && isNext(e));
-    if(!el) return 'NOT_FOUND';
+    if(!el) return { code: 'NOT_FOUND', ok: false };
     el.scrollIntoView({block:'center'});
     el.click();
-    return 'CLICKED';
+    return { code: 'CLICKED', ok: true };
   })()`)
   await sleep(1500)
   return status(r)
@@ -670,7 +687,7 @@ const registry = [
     inputSchema: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, selector: { type: 'string' } } },
     run: async (args) => {
       if (args.selector) {
-        const r = await evalJs(`(() => { const el=document.querySelector(${JSON.stringify(args.selector)}); if(!el) return 'NOT_FOUND'; el.scrollIntoView({block:'center'}); return 'SCROLLED'; })()`)
+        const r = await evalJs(`(() => { const el=document.querySelector(${JSON.stringify(args.selector)}); if(!el) return { code: 'NOT_FOUND', ok: false }; el.scrollIntoView({block:'center'}); return { code: 'SCROLLED', ok: true }; })()`)
         return status(r, { selector: args.selector })
       }
       await evalJs(`window.scrollBy(${args.x || 0}, ${args.y || 0})`)
@@ -769,4 +786,4 @@ function startServer() {
 const entryPath = process.argv[1] ? path.resolve(process.argv[1]) : ''
 if (entryPath === fileURLToPath(import.meta.url)) startServer()
 
-export { annotateMarks, planCrop, status, symbols }
+export { annotateMarks, isPortFreeAll, planCrop, registry, status, symbols }

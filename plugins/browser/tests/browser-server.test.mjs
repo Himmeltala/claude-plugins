@@ -1,6 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { annotateMarks, planCrop, status, symbols } from '../mcp/browser-server.mjs'
+import fs from 'node:fs'
+import net from 'node:net'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { annotateMarks, isPortFreeAll, planCrop, registry, status, symbols } from '../mcp/browser-server.mjs'
+
+const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 test('symbols：1-20 用圈号，其余用方括号', () => {
   assert.equal(symbols(1), '①')
@@ -35,11 +41,47 @@ test('planCrop：按标记范围加留白并从 0 截断', () => {
   assert.deepEqual(planCrop(found, 24), { x: 20, y: 0, width: 102.390625, height: 97, scale: 1 })
 })
 
-test('status：ok/found 与 result 同步', () => {
-  assert.deepEqual(status('CLICKED', { selector: 'a' }), { result: 'CLICKED', ok: true, found: true, selector: 'a' })
-  assert.deepEqual(status('NOT_FOUND'), { result: 'NOT_FOUND', ok: false, found: false })
+test('status：ok/found 跟随页面返回的 code', () => {
+  assert.deepEqual(status({ code: 'CLICKED', ok: true }, { selector: 'a' }), { result: 'CLICKED', ok: true, found: true, selector: 'a' })
+  assert.deepEqual(status({ code: 'NOT_FOUND', ok: false }), { result: 'NOT_FOUND', ok: false, found: false })
 })
 
 test('导入模块不启动 stdio 服务', () => {
   assert.equal(process.stdin.listenerCount('data'), 0)
+})
+
+test('registry：名称唯一、字段齐全', () => {
+  const names = registry.map((t) => t.name)
+  assert.equal(new Set(names).size, names.length)
+  for (const t of registry) {
+    assert.match(t.name, /^browser_/)
+    assert.equal(typeof t.description, 'string')
+    assert.ok(t.description.length > 0)
+    assert.equal(t.inputSchema.type, 'object')
+    assert.equal(typeof t.run, 'function')
+  }
+})
+
+test('README 列出全部工具', () => {
+  const readme = fs.readFileSync(path.join(pluginRoot, 'README.md'), 'utf8')
+  for (const t of registry) assert.ok(readme.includes(t.name), `README 缺少 ${t.name}`)
+})
+
+test('文档只引用已注册工具', () => {
+  const names = new Set(registry.map((t) => t.name))
+  for (const file of ['README.md', 'skills/headless-browser/SKILL.md']) {
+    const text = fs.readFileSync(path.join(pluginRoot, file), 'utf8')
+    for (const m of text.matchAll(/browser_[a-z_]+/g)) {
+      assert.ok(names.has(m[0]), `${file} 引用了未注册工具 ${m[0]}`)
+    }
+  }
+})
+
+test('isPortFreeAll：占用时 false，释放后 true', async () => {
+  const srv = net.createServer()
+  await new Promise((res) => srv.listen(0, '127.0.0.1', res))
+  const port = srv.address().port
+  assert.equal(await isPortFreeAll(port), false)
+  await new Promise((res) => srv.close(res))
+  assert.equal(await isPortFreeAll(port), true)
 })
