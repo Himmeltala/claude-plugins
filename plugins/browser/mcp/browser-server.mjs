@@ -37,18 +37,60 @@ const PLUGIN_VERSION = (() => {
 
 const SEND_TIMEOUT_MS = 60000
 
+// 未指定实例时只有唯一实例才自动选中，多个实例必须由调用方明确指定。
+function resolveInstanceId(ids, requested) {
+  if (requested) {
+    if (!ids.includes(requested)) throw new Error(`实例不存在：${requested}（现有：${ids.join(', ') || '无'}）`)
+    return requested
+  }
+  if (ids.length === 1) return ids[0]
+  if (ids.length === 0) throw new Error('浏览器未启动，先调用 browser_launch')
+  throw new Error(`存在多个实例，请传 instanceId（现有：${ids.join(', ')}）`)
+}
+
 let proc = null
 let ws = null
-let sessionId = null
-let targetId = null
-let viewport = { width: 1440, height: 900 }
+let debugPort = null
+let processStarting = null
+let instanceSeq = 0
+let generation = 0
 let seq = 0
+const instances = new Map()
 const pending = new Map()
 
 // 通道断开时回收全部未结算命令，避免调用方永久挂起。
 function failPending(err) {
   for (const { rej } of pending.values()) rej(err)
   pending.clear()
+}
+
+// 关闭实例时只拒绝该实例的在途命令，其他实例不受影响。
+function failPendingByInstance(instId, err) {
+  for (const [id, entry] of pending) {
+    if (entry.instId !== instId) continue
+    pending.delete(id)
+    entry.rej(err)
+  }
+}
+
+// 浏览器断开或进程退出后，所有实例失效并清空；代数递增用于拦截启动期间的旧实例。
+function resetBrowser(err) {
+  for (const inst of instances.values()) inst.closed = true
+  instances.clear()
+  failPending(err)
+  proc = null
+  ws = null
+  debugPort = null
+  generation++
+}
+
+function handleDisconnect(err) {
+  const child = proc
+  proc = null
+  ws = null
+  debugPort = null
+  try { child?.kill('SIGKILL') } catch {}
+  resetBrowser(err)
 }
 
 async function connectWs(url) {
@@ -63,18 +105,18 @@ async function connectWs(url) {
       msg.error ? rej(new Error(JSON.stringify(msg.error))) : res(msg.result)
     }
   }
-  // 标记连接失效，后续调用立即报「未启动」，不必等命令超时。
+  // 标记连接失效，后续调用立即报「未启动」，不必等命令超时；实例一并作废。
   sock.onclose = () => {
-    if (ws === sock) ws = null
-    failPending(new Error('CDP 连接已断开'))
+    if (ws !== sock) return
+    handleDisconnect(new Error('CDP 连接已断开，先调用 browser_launch'))
   }
   sock.onerror = () => {
-    if (ws === sock) ws = null
-    failPending(new Error('CDP 连接错误'))
+    if (ws !== sock) return
+    handleDisconnect(new Error('CDP 连接错误，先调用 browser_launch'))
   }
 }
 
-function send(method, params = {}, sid = sessionId) {
+function send(method, params = {}, sid = null, instId = null) {
   const id = ++seq
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -83,10 +125,12 @@ function send(method, params = {}, sid = sessionId) {
       reject(new Error(`CDP 命令超时：${method}`))
     }, SEND_TIMEOUT_MS)
     pending.set(id, {
+      instId,
       res: (v) => { clearTimeout(timer); resolve(v) },
       rej: (e) => { clearTimeout(timer); reject(e) },
     })
     try {
+      if (!ws) throw new Error('浏览器未启动，先调用 browser_launch')
       ws.send(JSON.stringify({ id, method, params, ...(sid ? { sessionId: sid } : {}) }))
     } catch (e) {
       pending.delete(id)
@@ -96,8 +140,19 @@ function send(method, params = {}, sid = sessionId) {
   })
 }
 
-async function evalJs(expr, byValue = true) {
-  const r = await send('Runtime.evaluate', { expression: expr, returnByValue: byValue, awaitPromise: true })
+// 实例上的 CDP 命令统一走实例的会话，避免串到别的页面。
+function cdp(inst, method, params = {}) {
+  if (inst.closed) return Promise.reject(new Error('实例已关闭'))
+  return send(method, params, inst.sessionId, inst.id)
+}
+
+// 等待类操作在 sleep 之后检查实例是否已被关闭，避免关闭后仍返回成功。
+function ensureOpen(inst) {
+  if (inst.closed) throw new Error('实例已关闭')
+}
+
+async function evalJs(inst, expr, byValue = true) {
+  const r = await cdp(inst, 'Runtime.evaluate', { expression: expr, returnByValue: byValue, awaitPromise: true })
   if (r.exceptionDetails) throw new Error(r.exceptionDetails.text || 'JS 执行失败')
   return byValue ? r.result.value : r.result
 }
@@ -150,6 +205,12 @@ async function spawnChrome(port, width, height) {
     `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
     `--window-size=${width},${height}`, 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'ignore'] })
+  const child = proc
+  // 进程自己退出（崩溃、被外部杀掉）时，实例全部作废，下一次 launch 能重新起进程。
+  child.once('exit', () => {
+    if (proc !== child) return
+    handleDisconnect(new Error('浏览器进程已退出，先调用 browser_launch'))
+  })
 
   let ver = null
   for (let i = 0; i < 50; i++) {
@@ -162,11 +223,23 @@ async function spawnChrome(port, width, height) {
   return ver
 }
 
-async function launch(args = {}) {
-  if (proc) await close()
+function processAlive() {
+  return !!proc && !!ws && debugPort !== null && proc.exitCode === null && proc.signalCode === null
+}
+
+// 进程级互斥：两个代理同时首次 launch 也只起一个 Chromium。
+async function ensureProcess(args = {}) {
+  if (processStarting) return processStarting
+  if (processAlive()) return { port: debugPort }
+  if (proc) await closeProcess()
+  if (processStarting) return processStarting
+  processStarting = startProcess(args).finally(() => { processStarting = null })
+  return processStarting
+}
+
+async function startProcess(args = {}) {
   const width = args.width || 1440
   const height = args.height || 900
-  viewport = { width, height }
   // 显式传 port 时只用该端口，且必须空闲，避免连到别人正在跑的 Chromium；否则找两个候选，失败再换下一个。
   let ports
   if (args.port) {
@@ -180,83 +253,145 @@ async function launch(args = {}) {
     try {
       const ver = await spawnChrome(port, width, height)
       await connectWs(ver.webSocketDebuggerUrl)
-      // 复用 Chromium 启动自带的空白页，避免多出一个游离标签。
-      const { targetInfos } = await send('Target.getTargets', {}, null)
-      const page = targetInfos.find((t) => t.type === 'page')
-      targetId = page ? page.targetId : (await send('Target.createTarget', { url: 'about:blank' }, null)).targetId
-      const attached = await send('Target.attachToTarget', { targetId, flatten: true }, null)
-      sessionId = attached.sessionId
-      await send('Page.enable')
-      await send('Runtime.enable')
-      await send('DOM.enable')
-      await send('Network.enable')
-      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
-      return { ok: true, port, width, height }
+      debugPort = port
+      return { port }
     } catch (e) {
       lastErr = e
-      await close()
+      await closeProcess()
     }
   }
   throw lastErr || new Error('Chromium 启动失败')
 }
 
-async function close() {
+async function createBrowserContext() {
+  return (await send('Target.createBrowserContext', {})).browserContextId
+}
+
+async function disposeBrowserContext(browserContextId) {
+  await send('Target.disposeBrowserContext', { browserContextId })
+}
+
+// 每个实例一个隔离浏览器上下文，cookie 与本地存储互不可见。
+async function launchInstance(args = {}) {
+  const { port } = await ensureProcess(args)
+  const gen = generation
+  const width = args.width || 1440
+  const height = args.height || 900
+  let browserContextId = null
+  try {
+    browserContextId = await createBrowserContext()
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId })
+    const { sessionId: sid } = await send('Target.attachToTarget', { targetId, flatten: true })
+    const inst = {
+      id: `b${++instanceSeq}`,
+      contextId: browserContextId,
+      targetId,
+      sessionId: sid,
+      viewport: { width, height },
+      queue: Promise.resolve(),
+    }
+    await cdp(inst, 'Page.enable')
+    await cdp(inst, 'Runtime.enable')
+    await cdp(inst, 'DOM.enable')
+    await cdp(inst, 'Network.enable')
+    await cdp(inst, 'Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+    // 启动期间浏览器被关闭或重启时，不再登记这个已失效的实例。
+    if (gen !== generation) throw new Error('浏览器已重启，请重新调用 browser_launch')
+    instances.set(inst.id, inst)
+    return { ok: true, instanceId: inst.id, port, width, height }
+  } catch (e) {
+    if (browserContextId) {
+      try { await disposeBrowserContext(browserContextId) } catch {}
+    }
+    if (instances.size === 0 && proc) await closeProcess()
+    throw e
+  }
+}
+
+async function closeProcess() {
   failPending(new Error('浏览器已关闭'))
   const child = proc
   try { ws?.close() } catch {}
   try { child?.kill('SIGKILL') } catch {}
-  proc = null; ws = null; sessionId = null; targetId = null
+  proc = null; ws = null; debugPort = null
+  generation++
   // 等子进程真正退出再返回，否则紧接着用同一端口重启会被误判为已占用。
   if (child && child.exitCode === null && child.signalCode === null) {
     await Promise.race([new Promise((res) => child.once('exit', res)), sleep(3000)])
   }
-  return { ok: true }
+}
+
+async function closeInstance(inst) {
+  inst.closed = true
+  instances.delete(inst.id)
+  failPendingByInstance(inst.id, new Error('实例已关闭'))
+  try { await disposeBrowserContext(inst.contextId) } catch {}
+  if (instances.size === 0) await closeProcess()
+  return { ok: true, instanceId: inst.id }
+}
+
+async function closeTool(args = {}) {
+  const ids = [...instances.keys()]
+  if (args.all) {
+    for (const id of ids) {
+      const inst = instances.get(id)
+      if (inst) await closeInstance(inst)
+    }
+    return { ok: true, closed: ids }
+  }
+  if (!args.instanceId && ids.length === 0) return { ok: true, closed: [] }
+  const id = resolveInstanceId(ids, args.instanceId)
+  await closeInstance(instances.get(id))
+  return { ok: true, closed: [id] }
 }
 
 // 列出页面标签；页面新开标签后，用 attach 把后续操作切到目标标签。
-async function listTargets() {
-  const { targetInfos } = await send('Target.getTargets', {}, null)
+async function listTargets(inst) {
+  const { targetInfos } = await send('Target.getTargets', {}, null, inst.id)
   return targetInfos
-    .filter((t) => t.type === 'page')
-    .map((t) => ({ targetId: t.targetId, url: t.url, title: t.title, current: t.targetId === targetId }))
+    .filter((t) => t.type === 'page' && t.browserContextId === inst.contextId)
+    .map((t) => ({ targetId: t.targetId, url: t.url, title: t.title, current: t.targetId === inst.targetId }))
 }
 
-async function attachTarget(id) {
+async function attachTarget(inst, id) {
   if (!id) throw new Error('attach 需要 targetId')
-  if (id === targetId) return { ok: true, targetId: id, unchanged: true }
-  const { targetInfos } = await send('Target.getTargets', {}, null)
-  if (!targetInfos.some((t) => t.targetId === id && t.type === 'page')) throw new Error('目标不存在或不是页面：' + id)
-  const oldSid = sessionId
-  const attached = await send('Target.attachToTarget', { targetId: id, flatten: true }, null)
-  sessionId = attached.sessionId
-  targetId = id
-  await send('Page.enable')
-  await send('Runtime.enable')
-  await send('DOM.enable')
-  await send('Emulation.setDeviceMetricsOverride', { width: viewport.width, height: viewport.height, deviceScaleFactor: 1, mobile: false })
+  if (id === inst.targetId) return { ok: true, targetId: id, unchanged: true }
+  const { targetInfos } = await send('Target.getTargets', {}, null, inst.id)
+  if (!targetInfos.some((t) => t.targetId === id && t.type === 'page' && t.browserContextId === inst.contextId)) {
+    throw new Error('目标不存在或不是本实例的页面：' + id)
+  }
+  const oldSid = inst.sessionId
+  const attached = await send('Target.attachToTarget', { targetId: id, flatten: true }, null, inst.id)
+  inst.sessionId = attached.sessionId
+  inst.targetId = id
+  await cdp(inst, 'Page.enable')
+  await cdp(inst, 'Runtime.enable')
+  await cdp(inst, 'DOM.enable')
+  await cdp(inst, 'Emulation.setDeviceMetricsOverride', { width: inst.viewport.width, height: inst.viewport.height, deviceScaleFactor: 1, mobile: false })
   // 新会话就绪后再释放旧会话，避免中途失败后无可用会话。
-  if (oldSid && oldSid !== sessionId) {
-    try { await send('Target.detachFromTarget', { sessionId: oldSid }, null) } catch {}
+  if (oldSid && oldSid !== inst.sessionId) {
+    try { await send('Target.detachFromTarget', { sessionId: oldSid }, null, inst.id) } catch {}
   }
   return { ok: true, targetId: id }
 }
 
-async function navigate(url, waitMs = DEFAULT_WAIT_MS, readyText = null, timeoutMs = DEFAULT_NAV_TIMEOUT_MS) {
+async function navigate(inst, url, waitMs = DEFAULT_WAIT_MS, readyText = null, timeoutMs = DEFAULT_NAV_TIMEOUT_MS) {
   // 慢页面可能让 Page.navigate 长时间不返回；超时后停止加载，把状态交给调用方判断。
   let timedOut = false
-  const nav = send('Page.navigate', { url }).catch(() => null)
+  const nav = cdp(inst, 'Page.navigate', { url }).catch(() => null)
   await Promise.race([nav, sleep(timeoutMs).then(() => { timedOut = true })])
   if (timedOut) {
-    try { await send('Page.stopLoading', {}) } catch {}
+    try { await cdp(inst, 'Page.stopLoading', {}) } catch {}
   }
   await sleep(waitMs)
+  ensureOpen(inst)
   // 等待超时不抛错，把结果交给调用方判断。
-  const readyTextFound = readyText ? await waitForText(readyText, DEFAULT_TIMEOUT_MS) : null
+  const readyTextFound = readyText ? await waitForText(inst, readyText, DEFAULT_TIMEOUT_MS) : null
   return {
     ok: true,
     url,
-    path: await evalJs('location.pathname + location.search'),
-    title: await evalJs('document.title'),
+    path: await evalJs(inst, 'location.pathname + location.search'),
+    title: await evalJs(inst, 'document.title'),
     readyTextFound,
     timedOut,
   }
@@ -289,10 +424,10 @@ function normalizeCookie(raw) {
   return cookie
 }
 
-async function saveStorage(file) {
+async function saveStorage(inst, file) {
   const target = path.resolve(file)
-  const cookies = (await send('Network.getAllCookies')).cookies || []
-  const storage = await evalJs(`(() => ({
+  const cookies = (await send('Storage.getCookies', { browserContextId: inst.contextId }, null, inst.id)).cookies || []
+  const storage = await evalJs(inst, `(() => ({
     url: location.href,
     origin: location.origin,
     localStorage: Object.fromEntries(Object.entries(localStorage)),
@@ -310,25 +445,26 @@ async function saveStorage(file) {
   }
 }
 
-async function loadStorage(file, url = null, timeoutMs = DEFAULT_NAV_TIMEOUT_MS) {
+async function loadStorage(inst, file, url = null, timeoutMs = DEFAULT_NAV_TIMEOUT_MS) {
   const target = path.resolve(file)
   const state = JSON.parse(await fsp.readFile(target, 'utf8'))
   const cookies = (state.cookies || []).map(normalizeCookie)
-  if (cookies.length) await send('Network.setCookies', { cookies })
+  if (cookies.length) await send('Storage.setCookies', { cookies, browserContextId: inst.contextId }, null, inst.id)
   const targetUrl = url || state.url
-  if (targetUrl) await navigate(targetUrl, DEFAULT_WAIT_MS, null, timeoutMs)
-  const origin = await evalJs('location.origin')
+  if (targetUrl) await navigate(inst, targetUrl, DEFAULT_WAIT_MS, null, timeoutMs)
+  const origin = await evalJs(inst, 'location.origin')
   if (!state.origin || origin !== state.origin) {
     return { ok: false, path: target, url: targetUrl, rebuilt: false, error: `当前页面 origin 与保存时不一致：${origin} != ${state.origin}` }
   }
-  await evalJs(`(() => {
+  await evalJs(inst, `(() => {
     const local = ${JSON.stringify(state.localStorage || {})};
     const session = ${JSON.stringify(state.sessionStorage || {})};
     for (const [k, v] of Object.entries(local)) localStorage.setItem(k, v);
     for (const [k, v] of Object.entries(session)) sessionStorage.setItem(k, v);
   })()`)
-  await send('Page.reload', { ignoreCache: false })
+  await cdp(inst, 'Page.reload', { ignoreCache: false })
   await sleep(DEFAULT_WAIT_MS)
+  ensureOpen(inst)
   return {
     ok: true,
     path: target,
@@ -339,20 +475,20 @@ async function loadStorage(file, url = null, timeoutMs = DEFAULT_NAV_TIMEOUT_MS)
   }
 }
 
-async function waitForText(text, timeoutMs = DEFAULT_TIMEOUT_MS) {
+async function waitForText(inst, text, timeoutMs = DEFAULT_TIMEOUT_MS) {
   const end = Date.now() + timeoutMs
   while (Date.now() < end) {
-    const t = await evalJs('document.body ? document.body.innerText : ""')
+    const t = await evalJs(inst, 'document.body ? document.body.innerText : ""')
     if (t && t.includes(text)) return true
     await sleep(500)
   }
   return false
 }
 
-async function waitForSelector(selector, timeoutMs = DEFAULT_TIMEOUT_MS) {
+async function waitForSelector(inst, selector, timeoutMs = DEFAULT_TIMEOUT_MS) {
   const end = Date.now() + timeoutMs
   while (Date.now() < end) {
-    if (await evalJs(`!!document.querySelector(${JSON.stringify(selector)})`)) return true
+    if (await evalJs(inst, `!!document.querySelector(${JSON.stringify(selector)})`)) return true
     await sleep(300)
   }
   return false
@@ -380,23 +516,23 @@ function status(r, extra = {}) {
   return { result: r.code, ok: r.ok, found: r.ok, ...extra }
 }
 
-async function click(args) {
+async function click(inst, args) {
   if (args.selector) {
-    const r = await evalJs(`(() => { const el=document.querySelector(${JSON.stringify(args.selector)}); if(!el) return { code: 'NOT_FOUND', ok: false }; el.scrollIntoView({block:'center'}); el.click(); return { code: 'CLICKED', ok: true }; })()`)
+    const r = await evalJs(inst, `(() => { const el=document.querySelector(${JSON.stringify(args.selector)}); if(!el) return { code: 'NOT_FOUND', ok: false }; el.scrollIntoView({block:'center'}); el.click(); return { code: 'CLICKED', ok: true }; })()`)
     return status(r, { selector: args.selector })
   }
-  if (args.text) return status(await evalJs(textClickJs(args.text, args.tags)), { text: args.text })
+  if (args.text) return status(await evalJs(inst, textClickJs(args.text, args.tags)), { text: args.text })
   if (args.x !== undefined && args.y !== undefined) {
-    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: args.x, y: args.y, button: 'left', clickCount: 1 })
-    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: args.x, y: args.y, button: 'left', clickCount: 1 })
+    await cdp(inst, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: args.x, y: args.y, button: 'left', clickCount: 1 })
+    await cdp(inst, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: args.x, y: args.y, button: 'left', clickCount: 1 })
     return status({ code: 'CLICKED', ok: true }, { x: args.x, y: args.y })
   }
   throw new Error('click 需要 selector、text 或 x/y')
 }
 
-async function typeText(args) {
+async function typeText(inst, args) {
   const { selector, text, clear = true, enter = false } = args
-  const r = await evalJs(`(() => {
+  const r = await evalJs(inst, `(() => {
     const el = document.querySelector(${JSON.stringify(selector)});
     if (!el) return { code: 'NOT_FOUND', ok: false };
     const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -408,14 +544,14 @@ async function typeText(args) {
     return { code: 'TYPED', ok: true };
   })()`)
   if (enter) {
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    await cdp(inst, 'Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+    await cdp(inst, 'Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
   }
   return status(r)
 }
 
-async function selectOption(labelText, optionText, selector) {
-  const open = await evalJs(`(() => {
+async function selectOption(inst, labelText, optionText, selector) {
+  const open = await evalJs(inst, `(() => {
     ${PAGE_NORM_EXPR};
     const normLower = (s) => norm(s).toLowerCase();
     let trigger=null;
@@ -446,7 +582,8 @@ async function selectOption(labelText, optionText, selector) {
   if (open.code === 'SELECTED_NATIVE') return status(open, { labelText, optionText })
   if (open.code !== 'OPEN') return status(open, { labelText, optionText })
   await sleep(700)
-  const picked = await evalJs(`(() => {
+  ensureOpen(inst)
+  const picked = await evalJs(inst, `(() => {
     ${PAGE_NORM_EXPR};
     const target=norm(${JSON.stringify(optionText)});
     const cands=[...document.querySelectorAll('[role=option],li,option,[data-value],.option,.dropdown-item,.select-option')]
@@ -461,8 +598,8 @@ async function selectOption(labelText, optionText, selector) {
   return status(picked, { labelText, optionText })
 }
 
-async function nextPage() {
-  const r = await evalJs(`(() => {
+async function nextPage(inst) {
+  const r = await evalJs(inst, `(() => {
     ${PAGE_NORM_EXPR};
     const cands=[...document.querySelectorAll('[aria-label],[title],button,a,[role=button],.pagination-next,.next,.pager-next')];
     const isNext=e=>{
@@ -476,12 +613,13 @@ async function nextPage() {
     return { code: 'CLICKED', ok: true };
   })()`)
   await sleep(1500)
+  ensureOpen(inst)
   return status(r)
 }
 
-async function screenshot(filePath, fullPage = false) {
+async function screenshot(inst, filePath, fullPage = false) {
   const params = { format: 'jpeg', quality: 80, captureBeyondViewport: !!fullPage }
-  const cap = await send('Page.captureScreenshot', params)
+  const cap = await cdp(inst, 'Page.captureScreenshot', params)
   await fsp.mkdir(path.dirname(filePath), { recursive: true })
   await fsp.writeFile(filePath, Buffer.from(cap.data, 'base64'))
   return { ok: true, path: filePath, bytes: fs.statSync(filePath).size }
@@ -502,8 +640,8 @@ const MARK_PICK_EXPR = `(m) => {
     return any[0] || null
   }`
 
-async function scrollToFirstMark(marks) {
-  await evalJs(`(() => {
+async function scrollToFirstMark(inst, marks) {
+  await evalJs(inst, `(() => {
     const pick = ${MARK_PICK_EXPR}
     for (const m of ${JSON.stringify(marks)}) {
       const el = pick(m)
@@ -514,8 +652,8 @@ async function scrollToFirstMark(marks) {
 }
 
 // 度量标记在文档与视口中的坐标，返回纯数据。
-async function measureMarks(marks) {
-  return evalJs(`(() => {
+async function measureMarks(inst, marks) {
+  return evalJs(inst, `(() => {
     const pick = ${MARK_PICK_EXPR}
     return ${JSON.stringify(marks)}.map((m, i) => {
       let x, y, w, h
@@ -563,8 +701,8 @@ function annotateMarks(raw, numbered) {
 }
 
 // 把度量结果渲染成页面上的标注层，截图后移除。
-async function renderMarkLayer(raw, useDocCoords) {
-  await evalJs(`(() => {
+async function renderMarkLayer(inst, raw, useDocCoords) {
+  await evalJs(inst, `(() => {
     document.getElementById('__mcp_mark_layer')?.remove()
     const doc = ${useDocCoords}
     const boxes = ${JSON.stringify(raw)}
@@ -611,7 +749,7 @@ function planCrop(found, margin) {
 }
 
 // 截图并给目标位置加框、编号和文字；支持元素、文字、矩形区域、打码与裁剪。
-async function screenshotMarked(args = {}) {
+async function screenshotMarked(inst, args = {}) {
   const filePath = args.path
   const marks = Array.isArray(args.marks) ? args.marks : []
   const fullPage = !!args.fullPage
@@ -622,15 +760,15 @@ async function screenshotMarked(args = {}) {
   if (!marks.length) throw new Error('marks 不能为空')
 
   if (!fullPage && !crop) {
-    await scrollToFirstMark(marks)
+    await scrollToFirstMark(inst, marks)
     await sleep(300)
   }
 
-  const raw = await measureMarks(marks)
+  const raw = await measureMarks(inst, marks)
   const { found, legend } = annotateMarks(raw, numbered)
   const useDocCoords = fullPage || crop
 
-  await renderMarkLayer(raw, useDocCoords)
+  await renderMarkLayer(inst, raw, useDocCoords)
 
   const params = {
     format: args.format || 'png',
@@ -643,29 +781,32 @@ async function screenshotMarked(args = {}) {
   }
 
   try {
-    const cap = await send('Page.captureScreenshot', params)
+    const cap = await cdp(inst, 'Page.captureScreenshot', params)
     await fsp.mkdir(path.dirname(filePath), { recursive: true })
     await fsp.writeFile(filePath, Buffer.from(cap.data, 'base64'))
   } finally {
-    await evalJs(`document.getElementById('__mcp_mark_layer')?.remove()`)
+    await evalJs(inst, `document.getElementById('__mcp_mark_layer')?.remove()`)
   }
   return { ok: true, path: filePath, bytes: fs.statSync(filePath).size, crop: params.clip || null, legend, marks: raw }
 }
 
-async function uploadFile(selector, filePath) {
-  const obj = await evalJs(`document.querySelector(${JSON.stringify(selector)})`, false)
+async function uploadFile(inst, selector, filePath) {
+  const obj = await evalJs(inst, `document.querySelector(${JSON.stringify(selector)})`, false)
   if (!obj || !obj.objectId) throw new Error('文件输入框未找到：' + selector)
-  await send('DOM.setFileInputFiles', { files: [filePath], objectId: obj.objectId })
+  await cdp(inst, 'DOM.setFileInputFiles', { files: [filePath], objectId: obj.objectId })
   return { ok: true, selector, filePath }
 }
+
+// 除启动与关闭外，工具都按实例寻址；单实例可不传，多实例必须传。
+const INSTANCE_ID_SCHEMA = { type: 'string', description: '浏览器实例号，browser_launch 返回；多实例时必填' }
 
 // 工具注册表：schema 与执行逻辑同处一条，tools/list 与调用分发都从这里派生。
 const registry = [
   {
     name: 'browser_launch',
-    description: '启动无头 Chromium（进程内复用一个实例）',
+    description: '新建一个隔离的浏览器实例，返回 instanceId；重复调用得到多个互不共享登录态的实例',
     inputSchema: { type: 'object', properties: { width: { type: 'number' }, height: { type: 'number' }, port: { type: 'number' } } },
-    run: (args) => launch(args),
+    run: (inst, args) => launchInstance(args),
   },
   {
     name: 'browser_navigate',
@@ -673,6 +814,7 @@ const registry = [
     inputSchema: {
       type: 'object',
       properties: {
+        instanceId: INSTANCE_ID_SCHEMA,
         url: { type: 'string' },
         waitMs: { type: 'number', description: '导航后固定等待毫秒，默认 2000' },
         readyText: { type: 'string' },
@@ -680,40 +822,40 @@ const registry = [
       },
       required: ['url'],
     },
-    run: (args) => navigate(args.url, args.waitMs ?? DEFAULT_WAIT_MS, args.readyText, args.timeoutMs ?? DEFAULT_NAV_TIMEOUT_MS),
+    run: (inst, args) => navigate(inst, args.url, args.waitMs ?? DEFAULT_WAIT_MS, args.readyText, args.timeoutMs ?? DEFAULT_NAV_TIMEOUT_MS),
   },
   {
     name: 'browser_click',
     description: '点击元素：按 selector、按可见文字或按坐标',
-    inputSchema: { type: 'object', properties: { selector: { type: 'string' }, text: { type: 'string' }, tags: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } } },
-    run: (args) => click(args),
+    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, selector: { type: 'string' }, text: { type: 'string' }, tags: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } } },
+    run: (inst, args) => click(inst, args),
   },
   {
     name: 'browser_type',
     description: '向输入框写入文本（触发 input/change）',
-    inputSchema: { type: 'object', properties: { selector: { type: 'string' }, text: { type: 'string' }, clear: { type: 'boolean' }, enter: { type: 'boolean' } }, required: ['selector', 'text'] },
-    run: (args) => typeText(args),
+    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, selector: { type: 'string' }, text: { type: 'string' }, clear: { type: 'boolean' }, enter: { type: 'boolean' } }, required: ['selector', 'text'] },
+    run: (inst, args) => typeText(inst, args),
   },
   {
     name: 'browser_select',
     description: '选择下拉选项：支持原生 select 与自定义下拉，按字段标签与选项文字定位',
-    inputSchema: { type: 'object', properties: { labelText: { type: 'string' }, optionText: { type: 'string' }, selector: { type: 'string' } }, required: ['labelText', 'optionText'] },
-    run: (args) => selectOption(args.labelText, args.optionText, args.selector),
+    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, labelText: { type: 'string' }, optionText: { type: 'string' }, selector: { type: 'string' } }, required: ['labelText', 'optionText'] },
+    run: (inst, args) => selectOption(inst, args.labelText, args.optionText, args.selector),
   },
   {
     name: 'browser_next_page',
     description: '点击分页“下一页”：按 aria-label、title、文字与常见分页类名查找',
-    inputSchema: { type: 'object', properties: {} },
-    run: () => nextPage(),
+    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA } },
+    run: (inst) => nextPage(inst),
   },
   {
     name: 'browser_wait_for',
     description: '等待文本或选择器出现',
-    inputSchema: { type: 'object', properties: { text: { type: 'string' }, selector: { type: 'string' }, timeoutMs: { type: 'number' } } },
-    run: async (args) => {
+    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, text: { type: 'string' }, selector: { type: 'string' }, timeoutMs: { type: 'number' } } },
+    run: async (inst, args) => {
       let found
-      if (args.selector) found = await waitForSelector(args.selector, args.timeoutMs ?? DEFAULT_TIMEOUT_MS)
-      else if (args.text) found = await waitForText(args.text, args.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+      if (args.selector) found = await waitForSelector(inst, args.selector, args.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+      else if (args.text) found = await waitForText(inst, args.text, args.timeoutMs ?? DEFAULT_TIMEOUT_MS)
       else throw new Error('需要 text 或 selector')
       return { found, ok: found }
     },
@@ -721,10 +863,10 @@ const registry = [
   {
     name: 'browser_text',
     description: '读取页面或指定元素的 innerText',
-    inputSchema: { type: 'object', properties: { selector: { type: 'string' } } },
-    run: (args) => {
-      if (args.selector) return evalJs(`(() => { const el=document.querySelector(${JSON.stringify(args.selector)}); return el?el.innerText:null })()`)
-      return evalJs('document.body ? document.body.innerText : ""')
+    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, selector: { type: 'string' } } },
+    run: (inst, args) => {
+      if (args.selector) return evalJs(inst, `(() => { const el=document.querySelector(${JSON.stringify(args.selector)}); return el?el.innerText:null })()`)
+      return evalJs(inst, 'document.body ? document.body.innerText : ""')
     },
   },
   {
@@ -733,18 +875,19 @@ const registry = [
     inputSchema: {
       type: 'object',
       properties: {
+        instanceId: INSTANCE_ID_SCHEMA,
         expression: { type: 'string' },
         maxChars: { type: 'number', description: '返回文本最大字符数，默认 20000，0 表示不截断' },
       },
       required: ['expression'],
     },
-    run: async (args) => clampEvalResult(await evalJs(args.expression), args.maxChars ?? DEFAULT_EVAL_MAX_CHARS),
+    run: async (inst, args) => clampEvalResult(await evalJs(inst, args.expression), args.maxChars ?? DEFAULT_EVAL_MAX_CHARS),
   },
   {
     name: 'browser_screenshot',
     description: '截图保存到本地路径；需要红框/文字标注时优先用 browser_screenshot_marked',
-    inputSchema: { type: 'object', properties: { path: { type: 'string' }, fullPage: { type: 'boolean' } }, required: ['path'] },
-    run: (args) => screenshot(args.path, args.fullPage),
+    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, path: { type: 'string' }, fullPage: { type: 'boolean' } }, required: ['path'] },
+    run: (inst, args) => screenshot(inst, args.path, args.fullPage),
   },
   {
     name: 'browser_screenshot_marked',
@@ -752,6 +895,7 @@ const registry = [
     inputSchema: {
       type: 'object',
       properties: {
+        instanceId: INSTANCE_ID_SCHEMA,
         path: { type: 'string' },
         fullPage: { type: 'boolean' },
         format: { type: 'string', enum: ['png', 'jpeg'], description: '默认 png' },
@@ -782,42 +926,42 @@ const registry = [
       },
       required: ['path', 'marks'],
     },
-    run: (args) => screenshotMarked(args),
+    run: (inst, args) => screenshotMarked(inst, args),
   },
   {
     name: 'browser_scroll',
     description: '滚动：坐标或元素滚入视野',
-    inputSchema: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, selector: { type: 'string' } } },
-    run: async (args) => {
+    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, x: { type: 'number' }, y: { type: 'number' }, selector: { type: 'string' } } },
+    run: async (inst, args) => {
       if (args.selector) {
-        const r = await evalJs(`(() => { const el=document.querySelector(${JSON.stringify(args.selector)}); if(!el) return { code: 'NOT_FOUND', ok: false }; el.scrollIntoView({block:'center'}); return { code: 'SCROLLED', ok: true }; })()`)
+        const r = await evalJs(inst, `(() => { const el=document.querySelector(${JSON.stringify(args.selector)}); if(!el) return { code: 'NOT_FOUND', ok: false }; el.scrollIntoView({block:'center'}); return { code: 'SCROLLED', ok: true }; })()`)
         return status(r, { selector: args.selector })
       }
-      await evalJs(`window.scrollBy(${args.x || 0}, ${args.y || 0})`)
+      await evalJs(inst, `window.scrollBy(${args.x || 0}, ${args.y || 0})`)
       return { ok: true }
     },
   },
   {
     name: 'browser_upload',
     description: '给 input[type=file] 设置本地文件',
-    inputSchema: { type: 'object', properties: { selector: { type: 'string' }, filePath: { type: 'string' } }, required: ['selector', 'filePath'] },
-    run: (args) => uploadFile(args.selector, args.filePath),
+    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, selector: { type: 'string' }, filePath: { type: 'string' } }, required: ['selector', 'filePath'] },
+    run: (inst, args) => uploadFile(inst, args.selector, args.filePath),
   },
   {
     name: 'browser_set_storage',
     description: '写入 sessionStorage/localStorage（用于登录态注入）',
-    inputSchema: { type: 'object', properties: { type: { type: 'string', enum: ['session', 'local'] }, key: { type: 'string' }, value: { type: 'string' } }, required: ['type', 'key', 'value'] },
-    run: async (args) => {
+    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, type: { type: 'string', enum: ['session', 'local'] }, key: { type: 'string' }, value: { type: 'string' } }, required: ['type', 'key', 'value'] },
+    run: async (inst, args) => {
       const store = args.type === 'local' ? 'localStorage' : 'sessionStorage'
-      await evalJs(`${store}.setItem(${JSON.stringify(args.key)}, ${JSON.stringify(args.value)})`)
+      await evalJs(inst, `${store}.setItem(${JSON.stringify(args.key)}, ${JSON.stringify(args.value)})`)
       return { ok: true, type: args.type, key: args.key }
     },
   },
   {
     name: 'browser_save_storage',
     description: '把当前页面的 Cookie、localStorage、sessionStorage 保存为 JSON，供下次启动恢复登录态',
-    inputSchema: { type: 'object', properties: { path: { type: 'string', description: '保存文件路径' } }, required: ['path'] },
-    run: (args) => saveStorage(args.path),
+    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, path: { type: 'string', description: '保存文件路径' } }, required: ['path'] },
+    run: (inst, args) => saveStorage(inst, args.path),
   },
   {
     name: 'browser_load_storage',
@@ -825,40 +969,53 @@ const registry = [
     inputSchema: {
       type: 'object',
       properties: {
+        instanceId: INSTANCE_ID_SCHEMA,
         path: { type: 'string', description: '保存文件路径' },
         url: { type: 'string', description: '覆盖保存时的 URL' },
         timeoutMs: { type: 'number', description: '导航超时毫秒，默认 30000' },
       },
       required: ['path'],
     },
-    run: (args) => loadStorage(args.path, args.url ?? null, args.timeoutMs ?? DEFAULT_NAV_TIMEOUT_MS),
+    run: (inst, args) => loadStorage(inst, args.path, args.url ?? null, args.timeoutMs ?? DEFAULT_NAV_TIMEOUT_MS),
   },
   {
     name: 'browser_target',
     description: '列出页面标签或切换到指定标签（页面新开标签后使用）',
-    inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'attach'] }, targetId: { type: 'string' } }, required: ['action'] },
-    run: (args) => {
-      if (args.action === 'list') return listTargets()
-      if (args.action === 'attach') return attachTarget(args.targetId)
+    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, action: { type: 'string', enum: ['list', 'attach'] }, targetId: { type: 'string' } }, required: ['action'] },
+    run: (inst, args) => {
+      if (args.action === 'list') return listTargets(inst)
+      if (args.action === 'attach') return attachTarget(inst, args.targetId)
       throw new Error('action 需要 list 或 attach')
     },
   },
   {
     name: 'browser_close',
-    description: '关闭浏览器',
-    inputSchema: { type: 'object', properties: {} },
-    run: () => close(),
+    description: '关闭一个实例（传 instanceId）或全部实例（all: true）；关闭实例会立即中止其未完成的调用',
+    inputSchema: { type: 'object', properties: { instanceId: INSTANCE_ID_SCHEMA, all: { type: 'boolean', description: '关闭全部实例并结束 Chromium 进程' } } },
+    run: (inst, args) => closeTool(args),
   },
 ]
 
 const tools = registry.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }))
 const toolByName = new Map(registry.map((t) => [t.name, t]))
 
-async function runTool(name, args = {}) {
+async function runTool(inst, name, args = {}) {
   const tool = toolByName.get(name)
   if (!tool) throw new Error('未知工具：' + name)
-  if (name !== 'browser_launch' && !ws) throw new Error('浏览器未启动，先调用 browser_launch')
-  return tool.run(args)
+  if (!instances.has(inst.id)) throw new Error('实例已关闭')
+  return tool.run(inst, args)
+}
+
+// 工具按实例排队；启动与关闭不排队，关闭要能立即取消在途调用。
+async function dispatchTool(name, args = {}) {
+  if (name === 'browser_launch') return launchInstance(args)
+  if (name === 'browser_close') return closeTool(args)
+  if (!ws) throw new Error('浏览器未启动，先调用 browser_launch')
+  const id = resolveInstanceId([...instances.keys()], args.instanceId)
+  const inst = instances.get(id)
+  const result = inst.queue.then(() => runTool(inst, name, args))
+  inst.queue = result.catch(() => {})
+  return result
 }
 
 function sendMsg(obj) { process.stdout.write(JSON.stringify(obj) + '\n') }
@@ -871,7 +1028,7 @@ async function handleMessage(msg) {
       sendMsg({ jsonrpc: '2.0', id: msg.id, result: { tools } })
     } else if (msg.method === 'tools/call') {
       const { name, arguments: args = {} } = msg.params || {}
-      const result = await runTool(name, args)
+      const result = await dispatchTool(name, args)
       sendMsg({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result, null, 2) }] } })
     } else if (msg.method === 'ping') {
       sendMsg({ jsonrpc: '2.0', id: msg.id, result: {} })
@@ -883,10 +1040,9 @@ async function handleMessage(msg) {
   }
 }
 
-// 逐条串行执行：同一浏览器会话上的工具调用不能交错。
+// 消息各自独立处理：同一实例内由实例队列串行，不同实例并行。
 function startServer() {
   let buffer = ''
-  let queue = Promise.resolve()
   process.stdin.setEncoding('utf8')
   process.stdin.on('data', (chunk) => {
     buffer += chunk
@@ -898,15 +1054,15 @@ function startServer() {
       let msg
       try { msg = JSON.parse(line) } catch { continue }
       if (msg.id === undefined) continue
-      queue = queue.then(() => handleMessage(msg))
+      handleMessage(msg)
     }
   })
   process.stdin.resume()
-  process.on('SIGTERM', async () => { await close(); process.exit(0) })
+  process.on('SIGTERM', async () => { await closeProcess(); process.exit(0) })
 }
 
 // 作为入口运行时才接管 stdio；被测试导入时不启动服务。
 const entryPath = process.argv[1] ? path.resolve(process.argv[1]) : ''
 if (entryPath === fileURLToPath(import.meta.url)) startServer()
 
-export { annotateMarks, isPortFreeAll, planCrop, registry, status, symbols }
+export { annotateMarks, isPortFreeAll, planCrop, registry, resolveInstanceId, status, symbols }

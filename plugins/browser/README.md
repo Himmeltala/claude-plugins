@@ -15,13 +15,17 @@
 
 浏览器 MCP 默认 `/usr/bin/chromium`，可用 `CHROMIUM_BIN`、`BROWSER_PROFILE`、`BROWSER_PORT` 覆盖。`BROWSER_PORT`（默认 9444）是起始端口，被占用时自动顺延到空闲端口；profile 按端口隔离为 `<BROWSER_PROFILE>-<端口>`，多会话可并行。
 
+一个 MCP 服务共用一个 Chromium 进程，每次 `browser_launch` 新建一个隔离浏览器上下文并返回 `instanceId`。不同实例的 cookie、localStorage、sessionStorage 互不可见，登录态各管各的，适合同一会话内多个代理用不同账号并行测试。不同实例的工具调用并行执行，同一实例内串行。`port` 只在创建进程时生效，进程已存在时忽略并返回实际端口。
+
+除 `browser_launch` 外，工具都可传 `instanceId`：只有一个实例时可省略，多个实例时必须传，否则报错并列出实例号。`browser_close` 传 `instanceId` 只关该实例，传 `all: true` 关闭全部并结束 Chromium 进程；关闭实例会立即中止该实例未完成的调用。
+
 ## 工具
 
 `browser_launch`、`browser_navigate`、`browser_click`、`browser_type`、`browser_select`、`browser_next_page`、`browser_wait_for`、`browser_text`、`browser_eval`、`browser_screenshot`、`browser_screenshot_marked`、`browser_scroll`、`browser_upload`、`browser_set_storage`、`browser_save_storage`、`browser_load_storage`、`browser_target`、`browser_close`
 
 - `browser_navigate` 支持 `timeoutMs`，慢页面超时后停止加载并返回 `timedOut: true`
 - `browser_eval` 结果超过 20000 字符时返回 `preview`，`maxChars: 0` 可关闭截断
-- `browser_save_storage` / `browser_load_storage` 保存与恢复 Cookie、localStorage、sessionStorage，跨启动复用登录态
+- `browser_save_storage` / `browser_load_storage` 保存与恢复所传实例的 Cookie、localStorage、sessionStorage，跨启动复用登录态
 
 ### 截图标注
 

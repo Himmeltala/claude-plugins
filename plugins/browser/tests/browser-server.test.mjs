@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { annotateMarks, isPortFreeAll, planCrop, registry, status, symbols } from '../mcp/browser-server.mjs'
+import { annotateMarks, isPortFreeAll, planCrop, registry, resolveInstanceId, status, symbols } from '../mcp/browser-server.mjs'
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -84,4 +84,24 @@ test('isPortFreeAll：占用时 false，释放后 true', async () => {
   assert.equal(await isPortFreeAll(port), false)
   await new Promise((res) => srv.close(res))
   assert.equal(await isPortFreeAll(port), true)
+})
+
+test('resolveInstanceId：单实例免传', () => {
+  assert.equal(resolveInstanceId(['b1']), 'b1')
+})
+
+test('resolveInstanceId：多实例必须指定', () => {
+  assert.throws(() => resolveInstanceId(['b1', 'b2']), /存在多个实例，请传 instanceId（现有：b1, b2）/)
+})
+
+test('resolveInstanceId：无实例提示先启动', () => {
+  assert.throws(() => resolveInstanceId([]), /浏览器未启动，先调用 browser_launch/)
+})
+
+test('resolveInstanceId：未知实例报错', () => {
+  assert.throws(() => resolveInstanceId(['b1'], 'b9'), /实例不存在：b9（现有：b1）/)
+})
+
+test('resolveInstanceId：指定实例直接返回', () => {
+  assert.equal(resolveInstanceId(['b1', 'b2'], 'b2'), 'b2')
 })
