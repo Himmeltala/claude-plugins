@@ -1,5 +1,6 @@
 import base64
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -7,14 +8,20 @@ import unittest
 import zipfile
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "mcp"))
+LOG_PATH = Path(tempfile.mkdtemp(prefix="office-test-")) / "office.log"
+os.environ["OFFICE_LOG"] = str(LOG_PATH)
 
 import common  # noqa: E402
-import excel_tools  # noqa: E402
+import excel  # noqa: E402
+import excel.edit as excel_edit_module  # noqa: E402
+import excel.write as excel_write_module  # noqa: E402
 import server  # noqa: E402
-import word_tools  # noqa: E402
+import word  # noqa: E402
+import word.constants as word_constants  # noqa: E402
 
 from docx import Document  # noqa: E402
 from docx.oxml.ns import qn  # noqa: E402
@@ -86,7 +93,7 @@ class TestWordInspect(unittest.TestCase):
             doc.sections[0].header.paragraphs[0].text = "页眉"
             doc.save(path)
 
-            out = word_tools.word_inspect({"path": str(path)})
+            out = word.word_inspect({"path": str(path)})
 
             self.assertEqual(out["paragraph_count"], 2)
             self.assertEqual(out["outline"], [{"level": 1, "text": "第一章"}])
@@ -102,7 +109,7 @@ class TestWordCreate(unittest.TestCase):
             image = Path(d) / "p.png"
             image.write_bytes(PNG_1PX)
             out = Path(d) / "manual.docx"
-            word_tools.word_create({
+            word.word_create({
                 "output": str(out),
                 "header": "页眉",
                 "footer": "页脚",
@@ -122,7 +129,7 @@ class TestWordCreate(unittest.TestCase):
             })
 
             self.assertTrue(out.exists())
-            insp = word_tools.word_inspect({"path": str(out), "include_text": True})
+            insp = word.word_inspect({"path": str(out), "include_text": True})
             self.assertEqual(insp["outline"][0], {"level": 1, "text": "第一章"})
             self.assertEqual(insp["tables"][0]["rows"], 2)
             self.assertEqual(insp["images"], 1)
@@ -146,7 +153,7 @@ class TestWordMarkdown(unittest.TestCase):
                 "| A | B |\n| --- | --- |\n| 1 | 2 |\n\n"
                 "```python\nprint(1)\n```\n"
             )
-            word_tools.word_markdown({"output": str(out), "markdown": md})
+            word.word_markdown({"output": str(out), "markdown": md})
 
             doc = Document(out)
             self.assertEqual(doc.paragraphs[0].style.name, "Heading 1")
@@ -169,7 +176,7 @@ class TestWordFillPlaceholders(unittest.TestCase):
             doc.sections[0].header.paragraphs[0].text = "{{title}}"
             doc.save(path)
 
-            res = word_tools.word_fill_placeholders({
+            res = word.word_fill_placeholders({
                 "path": str(path),
                 "values": {"name": "世界", "city": "昆明", "title": "报告"},
             })
@@ -189,7 +196,7 @@ class TestWordFillPlaceholders(unittest.TestCase):
             doc.add_paragraph("{{missing}}")
             doc.save(path)
             with self.assertRaises(common.ToolError):
-                word_tools.word_fill_placeholders({
+                word.word_fill_placeholders({
                     "path": str(path), "values": {}, "strict": True,
                 })
 
@@ -211,7 +218,7 @@ class TestWordFillTable(unittest.TestCase):
             run.font.color.rgb = RGBColor(0xFF, 0x00, 0x00)
             doc.save(path)
 
-            res = word_tools.word_fill_table({
+            res = word.word_fill_table({
                 "path": str(path),
                 "table": ["编号", "名称"],
                 "rows": [["1", "站点A"], ["2", "站点B"]],
@@ -240,7 +247,7 @@ class TestWordFillTable(unittest.TestCase):
             table.cell(1, 1).text = "旧名"
             doc.save(path)
 
-            res = word_tools.word_fill_table({
+            res = word.word_fill_table({
                 "path": str(path), "table": ["编号", "名称"],
                 "rows": [["1", "新"]], "mode": "append",
             })
@@ -269,14 +276,14 @@ class TestExcelInspectRead(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_inspect_reports_structure_and_samples(self):
-        out = excel_tools.excel_inspect({"path": str(self.path), "sample_rows": 2})
+        out = excel.excel_inspect({"path": str(self.path), "sample_rows": 2})
         self.assertEqual(out["sheets"][0]["name"], "数据")
         self.assertEqual(out["sheets"][0]["max_row"], 3)
         self.assertIn("D1:E1", out["sheets"][0]["merged"])
         self.assertEqual(out["sheet"]["sample_rows"][0], ["编号", "名称"])
 
     def test_read_header_columns_limit(self):
-        out = excel_tools.excel_read({
+        out = excel.excel_read({
             "path": str(self.path), "sheet": "数据", "header_row": 1,
             "columns": ["名称"], "limit": 1,
         })
@@ -291,10 +298,10 @@ class TestExcelInspectRead(unittest.TestCase):
         path = Path(self.tmp.name) / "dup.xlsx"
         wb.save(path)
         with self.assertRaises(common.ToolError):
-            excel_tools.excel_read({"path": str(path), "sheet": 0, "header_row": 1})
+            excel.excel_read({"path": str(path), "sheet": 0, "header_row": 1})
 
     def test_read_range_returns_matrix(self):
-        out = excel_tools.excel_read({
+        out = excel.excel_read({
             "path": str(self.path), "sheet": "数据", "range": "B2:B3",
         })
         self.assertEqual(out["rows"], [["甲"], ["乙"]])
@@ -305,7 +312,7 @@ class TestExcelCreate(unittest.TestCase):
     def test_creates_two_sheets_with_styles(self):
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "new.xlsx"
-            excel_tools.excel_create({
+            excel.excel_create({
                 "output": str(out),
                 "sheets": [
                     {
@@ -356,7 +363,7 @@ class TestExcelWriteRows(unittest.TestCase):
     def test_fills_template_preserving_prototype_and_backup(self):
         with tempfile.TemporaryDirectory() as d:
             path = self._template(d)
-            res = excel_tools.excel_write_rows({
+            res = excel.excel_write_rows({
                 "path": str(path),
                 "sheet": "模板",
                 "header_match": ["编号", "名称", "编码"],
@@ -385,11 +392,11 @@ class TestExcelWriteRows(unittest.TestCase):
                     '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing">'
                     "<xdr:sp/></xdr:wsDr>",
                 )
-            parts = excel_tools.detect_lossy_parts(path)
+            parts = excel.detect_lossy_parts(path)
             self.assertEqual(parts["shapes"], 1)
             with self.assertRaises(common.ToolError):
-                excel_tools.check_lossy(path, force_loss=False)
-            warnings = excel_tools.check_lossy(path, force_loss=True)
+                excel.check_lossy(path, force_loss=False)
+            warnings = excel.check_lossy(path, force_loss=True)
             self.assertTrue(warnings)
 
     def test_multi_row_header_starts_after_header(self):
@@ -403,7 +410,7 @@ class TestExcelWriteRows(unittest.TestCase):
             ws.append(["x", "y", "z"])
             wb.save(path)
 
-            res = excel_tools.excel_write_rows({
+            res = excel.excel_write_rows({
                 "path": str(path), "sheet": "表",
                 "header_match": ["编号", "名称", "编码"], "header_rows": 2,
                 "clear_existing": True,
@@ -419,7 +426,7 @@ class TestExcelWriteRows(unittest.TestCase):
             path = Path(d) / "bad.xlsm"
             path.write_bytes(b"not a workbook")
             with self.assertRaises(common.ToolError):
-                excel_tools.excel_write_rows({
+                excel.excel_write_rows({
                     "path": str(path), "sheet": 0, "rows": [["x"]],
                 })
 
@@ -434,7 +441,7 @@ class TestExcelWriteRange(unittest.TestCase):
             wb.save(path)
             out = Path(d) / "out.xlsx"
 
-            res = excel_tools.excel_write_range({
+            res = excel.excel_write_range({
                 "path": str(path), "sheet": "数据", "anchor": "B2",
                 "rows": [[1, 2], [3, 4]], "output": str(out),
             })
@@ -460,7 +467,7 @@ class TestExcelProfile(unittest.TestCase):
             ws.append(["2", None, "十"])
             wb.save(path)
 
-            res = excel_tools.excel_profile({
+            res = excel.excel_profile({
                 "path": str(path), "sheet": "数据", "header_row": 1,
             })
             self.assertEqual(res["rows"], 3)
@@ -477,7 +484,7 @@ class TestExcelProfile(unittest.TestCase):
             wb = Workbook()
             wb.active.append([1, 2])
             wb.save(path)
-            res = excel_tools.excel_profile({
+            res = excel.excel_profile({
                 "path": str(path), "sheet": 0, "has_header": False,
             })
             self.assertEqual([c["name"] for c in res["column_stats"]], ["A", "B"])
@@ -494,7 +501,7 @@ class TestExcelFormat(unittest.TestCase):
             ws.append([1, "甲"])
             wb.save(path)
 
-            res = excel_tools.excel_format({
+            res = excel.excel_format({
                 "path": str(path), "sheet": "数据", "range": "A1:B1",
                 "bold": True, "fill": "FFF2CC", "horizontal": "center",
                 "border": "thin", "column_width": 14,
@@ -512,7 +519,7 @@ class TestExcelFormat(unittest.TestCase):
             path = Path(d) / "book.xlsx"
             Workbook().save(path)
             with self.assertRaises(common.ToolError):
-                excel_tools.excel_format({
+                excel.excel_format({
                     "path": str(path), "sheet": 0, "range": "A1",
                 })
 
@@ -534,7 +541,7 @@ class TestWordExtractMarkdown(unittest.TestCase):
             doc.save(path)
             out = Path(d) / "doc.md"
 
-            res = word_tools.word_extract_markdown({
+            res = word.word_extract_markdown({
                 "path": str(path), "output": str(out),
             })
             self.assertEqual(res["headings"], 1)
@@ -558,7 +565,7 @@ class TestCsvInterop(unittest.TestCase):
             wb.save(path)
             out = Path(d) / "out.csv"
 
-            res = excel_tools.excel_export_csv({
+            res = excel.excel_export_csv({
                 "path": str(path), "sheet": "数据", "output": str(out),
             })
             self.assertEqual(res["rows_written"], 2)
@@ -571,7 +578,7 @@ class TestCsvInterop(unittest.TestCase):
             source.write_bytes("编号,名称\n001,甲\n".encode("gb18030"))
             out = Path(d) / "out.xlsx"
 
-            res = excel_tools.excel_import_csv({
+            res = excel.excel_import_csv({
                 "input": str(source), "output": str(out), "sheet": "导入",
             })
             self.assertEqual(res["encoding"], "gb18030")
@@ -585,7 +592,7 @@ class TestCsvInterop(unittest.TestCase):
             source.write_text("编号\n1\n", encoding="utf-8")
             out = Path(d) / "out.xlsx"
             with self.assertRaises(common.ToolError):
-                excel_tools.excel_import_csv({
+                excel.excel_import_csv({
                     "input": str(source), "output": str(out), "sheet": "a/b",
                 })
 
@@ -598,7 +605,7 @@ class TestCsvInterop(unittest.TestCase):
             wb.active.title = "原有"
             wb.save(out)
 
-            excel_tools.excel_import_csv({
+            excel.excel_import_csv({
                 "input": str(source), "output": str(out), "sheet": "导入",
             })
             self.assertEqual(load_workbook(out).sheetnames, ["原有", "导入"])
@@ -617,13 +624,13 @@ class TestWordEdit(unittest.TestCase):
             doc.add_table(rows=1, cols=1).cell(0, 0).text = "旧值"
             doc.save(path)
 
-            res = word_tools.word_edit({
+            res = word.word_edit({
                 "path": str(path), "operation": "replace",
                 "find": "{{name}}", "replace": "世界",
             })
             self.assertEqual(res["changed"], 1)
 
-            res = word_tools.word_edit({
+            res = word.word_edit({
                 "path": str(path), "operation": "replace",
                 "find": "旧值", "replace": "新值", "scope": "tables",
             })
@@ -641,12 +648,12 @@ class TestWordEdit(unittest.TestCase):
             doc.add_paragraph("结尾")
             doc.save(path)
 
-            inserted = word_tools.word_edit({
+            inserted = word.word_edit({
                 "path": str(path), "operation": "insert_paragraph",
                 "selector": 0, "position": "after", "text": "插入段",
             })
             self.assertEqual(inserted["changed"], 1)
-            deleted = word_tools.word_edit({
+            deleted = word.word_edit({
                 "path": str(path), "operation": "delete_paragraph",
                 "selector": "结尾",
             })
@@ -664,7 +671,7 @@ class TestWordEdit(unittest.TestCase):
             table.cell(0, 1).text = "名称"
             doc.save(path)
 
-            res = word_tools.word_edit({
+            res = word.word_edit({
                 "path": str(path), "operation": "delete_table",
                 "table": ["编号", "名称"],
             })
@@ -676,7 +683,7 @@ class TestWordEdit(unittest.TestCase):
             path = Path(d) / "doc.docx"
             Document().save(path)
             with self.assertRaises(common.ToolError):
-                word_tools.word_edit({
+                word.word_edit({
                     "path": str(path), "operation": "delete_paragraph",
                     "selector": "不存在",
                 })
@@ -688,7 +695,7 @@ class TestWordEdit(unittest.TestCase):
             doc.add_paragraph("ab")
             doc.save(path)
             with self.assertRaises(common.ToolError):
-                word_tools.word_edit({
+                word.word_edit({
                     "path": str(path), "operation": "replace",
                     "find": "x*", "replace": "Z", "regex": True,
                 })
@@ -708,21 +715,21 @@ class TestExcelEdit(unittest.TestCase):
     def test_sheet_operations(self):
         with tempfile.TemporaryDirectory() as d:
             path = self._book(d)
-            added = excel_tools.excel_edit({
+            added = excel.excel_edit({
                 "path": str(path), "operation": "add_sheet", "name": "汇总",
             })
             self.assertEqual(added["sheet"], "汇总")
-            renamed = excel_tools.excel_edit({
+            renamed = excel.excel_edit({
                 "path": str(path), "operation": "rename_sheet",
                 "sheet": "汇总", "new_name": "统计",
             })
             self.assertEqual(renamed["sheet"], "统计")
-            copied = excel_tools.excel_edit({
+            copied = excel.excel_edit({
                 "path": str(path), "operation": "copy_sheet",
                 "sheet": "数据", "new_name": "副本",
             })
             self.assertEqual(copied["sheet"], "副本")
-            deleted = excel_tools.excel_edit({
+            deleted = excel.excel_edit({
                 "path": str(path), "operation": "delete_sheet", "sheet": "副本",
             })
             self.assertEqual(deleted["affected"], 1)
@@ -738,7 +745,7 @@ class TestExcelEdit(unittest.TestCase):
             ws["D2"] = "=SUM(A2:A3)"
             wb.save(path)
 
-            inserted = excel_tools.excel_edit({
+            inserted = excel.excel_edit({
                 "path": str(path), "operation": "insert_rows",
                 "sheet": "数据", "at": 2, "count": 1,
             })
@@ -746,7 +753,7 @@ class TestExcelEdit(unittest.TestCase):
             self.assertTrue(any("合并区域" in w for w in inserted["warnings"]))
             self.assertTrue(any("公式" in w for w in inserted["warnings"]))
 
-            removed = excel_tools.excel_edit({
+            removed = excel.excel_edit({
                 "path": str(path), "operation": "delete_columns",
                 "sheet": "数据", "at": "D", "count": 1,
             })
@@ -756,7 +763,7 @@ class TestExcelEdit(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = self._book(d)
             with self.assertRaises(common.ToolError):
-                excel_tools.excel_edit({
+                excel.excel_edit({
                     "path": str(path), "operation": "delete_sheet", "sheet": "数据",
                 })
 
@@ -768,6 +775,89 @@ EXPECTED_TOOLS = {
     "excel_edit", "word_edit", "excel_export_csv", "excel_import_csv",
     "word_extract_markdown", "excel_format", "excel_profile",
 }
+
+
+class TestSchemaConsistency(unittest.TestCase):
+    def test_edit_enums_match_constants(self):
+        word_schema = word.TOOLS["word_edit"]["schema"]["inputSchema"]["properties"]
+        self.assertEqual(word_schema["operation"]["enum"], list(word_constants.EDIT_OPERATIONS))
+        self.assertEqual(word_schema["scope"]["enum"], list(word_constants.EDIT_SCOPES))
+        self.assertEqual(
+            word_schema["position"]["enum"], list(word_constants.INSERT_POSITIONS)
+        )
+        fill_schema = word.TOOLS["word_fill_table"]["schema"]["inputSchema"]["properties"]
+        self.assertEqual(fill_schema["mode"]["enum"], list(word_constants.FILL_MODES))
+        excel_schema = excel.TOOLS["excel_edit"]["schema"]["inputSchema"]["properties"]
+        self.assertEqual(
+            excel_schema["operation"]["enum"],
+            list(excel_edit_module.SHEET_OPERATIONS),
+        )
+
+
+class TestAtomicSave(unittest.TestCase):
+    def test_writer_failure_keeps_original(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "a.txt"
+            path.write_text("original", encoding="utf-8")
+
+            def fail(temp):
+                raise RuntimeError("boom")
+
+            with self.assertRaises(RuntimeError):
+                common.atomic_save(path, False, fail)
+            self.assertEqual(path.read_text(encoding="utf-8"), "original")
+            self.assertEqual(
+                [item.name for item in Path(d).iterdir()], ["a.txt"]
+            )
+
+
+class TestWriteColumns(unittest.TestCase):
+    class Sheet:
+        max_column = 3
+
+    def test_array_rows_use_sheet_width(self):
+        columns = excel_write_module._write_columns(
+            self.Sheet(), [["a", "b"]], {False}, None, {"A": 1}
+        )
+        self.assertEqual(columns, [("A", 1), ("B", 2), ("C", 3)])
+
+    def test_dict_rows_require_known_headers(self):
+        with self.assertRaises(common.ToolError):
+            excel_write_module._write_columns(
+                self.Sheet(), [{"缺失": "x"}], {True}, None, {"A": 1}
+            )
+
+
+class TestServerBoundary(unittest.TestCase):
+    def test_tool_call_writes_log_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = str(Path(d) / "log.docx")
+            response = server.handle_request({
+                "jsonrpc": "2.0", "id": 8, "method": "tools/call",
+                "params": {"name": "word_create", "arguments": {
+                    "output": out,
+                    "blocks": [{"type": "paragraph", "text": "日志"}],
+                }},
+            })
+        self.assertFalse(response["result"]["isError"])
+        text = LOG_PATH.read_text(encoding="utf-8")
+        self.assertIn('"tool": "word_create"', text)
+        self.assertIn('"isError": false', text)
+
+    def test_unexpected_error_is_generic(self):
+        def boom(args):
+            raise ValueError("内部细节")
+
+        with mock.patch.dict(server.REGISTRY, {
+            "word_inspect": {"schema": {"name": "word_inspect"}, "handler": boom}
+        }):
+            response = server.handle_request({
+                "jsonrpc": "2.0", "id": 9, "method": "tools/call",
+                "params": {"name": "word_inspect", "arguments": {}},
+            })
+        text = response["result"]["content"][0]["text"]
+        self.assertIn("工具执行失败", text)
+        self.assertNotIn("内部细节", text)
 
 
 class TestEndToEnd(unittest.TestCase):
@@ -807,7 +897,7 @@ class TestEndToEnd(unittest.TestCase):
     def test_manual_and_workbook_flow(self):
         with tempfile.TemporaryDirectory() as d:
             docx_path = Path(d) / "手册.docx"
-            word_tools.word_create({
+            word.word_create({
                 "output": str(docx_path),
                 "blocks": [
                     {"type": "cover", "title": "验收手册"},
@@ -817,20 +907,20 @@ class TestEndToEnd(unittest.TestCase):
                     {"type": "toc", "depth": 2},
                 ],
             })
-            check = word_tools.word_inspect({"path": str(docx_path)})
+            check = word.word_inspect({"path": str(docx_path)})
             self.assertEqual(check["outline"][0]["text"], "概述")
             self.assertEqual(check["tables"][0]["rows"], 2)
 
             xlsx_path = Path(d) / "用例.xlsx"
-            excel_tools.excel_create({
+            excel.excel_create({
                 "output": str(xlsx_path),
                 "sheets": [{"name": "用例", "headers": ["编号", "步骤"],
                             "rows": [["TC-01", "打开页面"]]}],
             })
-            excel_tools.excel_write_rows({
+            excel.excel_write_rows({
                 "path": str(xlsx_path), "sheet": "用例", "header_match": ["编号", "步骤"],
                 "rows": [["TC-02", "提交表单"], ["TC-03", "查看结果"]],
             })
-            read = excel_tools.excel_read({"path": str(xlsx_path), "sheet": "用例",
+            read = excel.excel_read({"path": str(xlsx_path), "sheet": "用例",
                                            "header_row": 1, "limit": 10})
             self.assertEqual([r["编号"] for r in read["rows"]], ["TC-02", "TC-03"])

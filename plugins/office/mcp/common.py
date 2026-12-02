@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -9,8 +10,23 @@ class ToolError(Exception):
     pass
 
 
+@dataclass(frozen=True)
+class FileTarget:
+    path: Path
+    output: Path
+    backup: bool
+
+
 def expand_path(value: str) -> Path:
     return Path(value).expanduser()
+
+
+def resolve_target(args: dict, backup_default: bool = True) -> FileTarget:
+    path = expand_path(require_str(args, "path"))
+    output_value = opt_str(args, "output")
+    output = expand_path(output_value) if output_value else path
+    backup = opt_bool(args, "backup", backup_default)
+    return FileTarget(path=path, output=output, backup=backup)
 
 
 def require_str(args: dict, key: str) -> str:

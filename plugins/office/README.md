@@ -15,6 +15,8 @@ Word 与 Excel 通用 MCP。提供基础接口，避免每次为写文档重写�
 python3 -c "import docx, openpyxl, PIL; print('ok')"
 ```
 
+缺依赖时 MCP 服务启动即退出，stderr 写明缺的是 Word 还是 Excel；不会带病提供半个工具集。
+
 ## 安装
 
 ```bash
@@ -47,6 +49,27 @@ claude plugin install office@himmeltala-claude-plugins
 
 - `word-documents`：Word 任务选工具、读取授权、输出路径与边界。
 - `excel-workbooks`：Excel 任务选工具、读取授权、数据规则与丢失检查。
+
+## 实现
+
+```
+mcp/
+  common.py       参数校验、FileTarget、原子保存
+  word/           inspect / create / markdown / template / edit / extract
+  excel/          inspect / create / write / edit / csv / format
+  log.py          JSON Lines 日志、脱敏与轮转
+  server.py       JSON-RPC、注册表与异常边界
+```
+
+每个能力一个模块，schema 在 `registry.py`，操作枚举与 handler 共用 `constants.py`。参数错误原样返回；未预期异常只回通用文案，traceback 进 stderr。
+
+## 日志
+
+默认写 `~/.local/state/claude-office/office.log`，JSON Lines，按 5MB × 3 个文件轮转，权限 600。
+
+- `OFFICE_LOG`：换日志路径。
+- `OFFICE_LOG_LEVEL=debug`：额外记参数与 warnings；仍会脱敏 `password`、`token`、`Authorization` 等字段。
+- 默认只记元数据：工具名、path/output、耗时、warnings 数量、isError、异常类型与消息。不记文档内容、表格数据或读取结果。
 
 ## 安全约定
 
