@@ -1,4 +1,4 @@
-# session-naming
+# session-renamer
 
 按对话内容自动更新会话标题。
 
@@ -35,7 +35,7 @@ Claude Code 自己会给会话起标题，但只在首轮生成一次，之后�
 ## 安装
 
 ```bash
-claude plugin install session-naming@himmeltala-claude-plugins
+claude plugin install session-renamer@himmeltala-claude-plugins
 ```
 
 钩子在会话启动时加载，装完重开一个会话才生效。改源码后要 `claude plugin marketplace update` 再 `claude plugin update`，缓存目录不会自动跟随源目录。

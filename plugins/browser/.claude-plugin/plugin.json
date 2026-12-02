@@ -1,0 +1,16 @@
+{
+  "name": "browser",
+  "version": "0.1.0",
+  "description": "无头浏览器 MCP：启动 Chromium，导航、点击、输入、下拉、翻页、等待、截图、滚动、上传与登录态注入。",
+  "author": {
+    "name": "Himmeltala"
+  },
+  "keywords": [
+    "headless",
+    "browser",
+    "chromium",
+    "mcp",
+    "automation"
+  ],
+  "license": "UNLICENSED"
+}

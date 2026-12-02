@@ -1,5 +1,5 @@
 ---
-name: session-naming
+name: session-renamer
 description: 当用户问会话标题为什么不变、标题不对、怎么让标题跟着内容走，或要关掉、调整自动改标题时使用。触发词包括"会话标题"、"会话名称"、"标题不变"、"标题不对"、"自动改名"、"改标题"、"/rename"、"停掉自动标题"、"标题多久更新"。
 argument-hint: "[要查的问题]"
 allowed-tools: [Read]

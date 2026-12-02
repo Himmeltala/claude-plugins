@@ -73,7 +73,7 @@
       "source": "./plugins/architecture-reviewing"
     },
     {
-      "name": "session-naming",
+      "name": "session-renamer",
       "description": "按对话内容自动更新会话标题：Claude Code 内置的 AI 标题只在首轮生成一次，之后全程不变；本插件在后台按间隔重新概括，经 UserPromptSubmit 钩子回填，用户手动 /rename 过的会话自动停手。",
       "author": {
         "name": "Himmeltala"
@@ -84,9 +84,9 @@
         "title",
         "rename",
         "hook",
-        "naming"
+        "renamer"
       ],
-      "source": "./plugins/session-naming"
+      "source": "./plugins/session-renamer"
     },
     {
       "name": "office",
@@ -104,6 +104,39 @@
         "mcp"
       ],
       "source": "./plugins/office"
+    },
+    {
+      "name": "database",
+      "description": "MySQL 与虚谷数据库 MCP：查询、建表/改表、列表、字段、schema 查看，连接通过环境变量配置。",
+      "author": {
+        "name": "Himmeltala"
+      },
+      "category": "database",
+      "keywords": [
+        "database",
+        "mysql",
+        "xugu",
+        "jdbc",
+        "sql",
+        "mcp"
+      ],
+      "source": "./plugins/database"
+    },
+    {
+      "name": "browser",
+      "description": "无头浏览器 MCP：启动 Chromium，导航、点击、输入、下拉、翻页、等待、截图、滚动、上传与登录态注入。",
+      "author": {
+        "name": "Himmeltala"
+      },
+      "category": "automation",
+      "keywords": [
+        "headless",
+        "browser",
+        "chromium",
+        "mcp",
+        "automation"
+      ],
+      "source": "./plugins/browser"
     },
     {
       "name": "remote-access",

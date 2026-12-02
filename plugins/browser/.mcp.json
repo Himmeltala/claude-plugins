@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "chromium": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/mcp/browser-server.mjs"
+      ],
+      "env": {
+        "CHROMIUM_BIN": "/usr/bin/chromium"
+      }
+    }
+  }
+}

@@ -1,0 +1,46 @@
+# browser
+
+通用无头浏览器插件，提供 Chromium MCP 与操作配方，不绑定具体系统或前端框架。
+
+## 包含
+
+- Skill `headless-browser`：启动、定位、截图、登录态与常见页面套路
+- MCP `chromium`：导航、点击、输入、下拉、翻页、等待、截图、滚动、上传、写存储
+
+## 使用
+
+```
+/plugin install browser@himmeltala-claude-plugins
+```
+
+浏览器 MCP 默认 `/usr/bin/chromium`，可用 `CHROMIUM_BIN`、`BROWSER_PROFILE`、`BROWSER_PORT` 覆盖。`BROWSER_PORT`（默认 9444）是起始端口，被占用时自动顺延到空闲端口；profile 按端口隔离为 `<BROWSER_PROFILE>-<端口>`，多会话可并行。
+
+## 工具
+
+`browser_launch`、`browser_navigate`、`browser_click`、`browser_type`、`browser_select`、`browser_next_page`、`browser_wait_for`、`browser_text`、`browser_eval`、`browser_screenshot`、`browser_screenshot_marked`、`browser_scroll`、`browser_upload`、`browser_set_storage`、`browser_close`
+
+### 截图标注
+
+`browser_screenshot_marked` 截图时在目标元素上画红框并在框旁写文字，适合多端数值对比、问题定位取证。标注层截图后自动移除，不改页面。
+
+```json
+{
+  "path": "/tmp/compare.png",
+  "crop": "marks",
+  "margin": 24,
+  "marks": [
+    { "selector": "tbody tr:nth-child(1)", "label": "26030 中国：24772", "pad": 6 },
+    { "text": "辽宁省", "label": "辽宁 7345 ÷ 7462 = 98%", "color": "#ff0000" },
+    { "rect": { "x": 300, "y": 400, "w": 500, "h": 200 }, "label": "图表区域" },
+    { "text": "13800000000", "label": "手机号", "mask": true }
+  ],
+  "fullPage": false
+}
+```
+
+- `selector`、`text`、`rect` 三选一；`text` 按可见文字找最内层元素，`rect` 用文档坐标
+- 自动加 ①②③ 编号，返回 `legend` 可直接写进报告；`numbered: false` 关闭
+- `label` 为框旁文字，`color` 默认 `#ff0000`，`pad` 默认 4
+- `mask: true` 黑底加模糊，用于手机号、身份证等脱敏
+- `crop: "marks"` 只截标记区域，`margin` 控制留白
+- 默认输出 png；传 `format: "jpeg"` 才用 `quality`
