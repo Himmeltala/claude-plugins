@@ -26,6 +26,43 @@ MCP 服务名 `chromium`，工具前缀 `browser_`。一个 MCP 服务共用一�
 5. 代理结束 `browser_close` 传自己的 `instanceId`；全部结束用 `all: true`，后者会结束 Chromium 进程
 6. 关闭实例会立即中止该实例未完成的等待，其他实例不受影响
 
+## 等待条件
+
+- `browser_wait_for` 支持 `text`（等出现）、`textGone`（等消失）、`selector`（等存在）以及 `selector + state`。
+- `state` 取 `attached`、`detached`、`visible`、`hidden`；`hidden` 包含元素不存在。
+- 等 loading 消失、等按钮可点、等遮罩关闭，优先用它，不要靠固定 `sleep`。
+
+## 悬停与键盘
+
+- `browser_hover` 支持 selector、可见文字或坐标；iframe 内退化为派发鼠标事件，CSS `:hover` 菜单可能不生效。
+- `browser_key` 发单键或组合键：`Enter`、`Escape`、`Tab`、`ArrowDown`、`Ctrl+A`、`Shift+Tab` 等；可先传 `selector` 聚焦，`text` 覆盖可打印键写入的文字。
+
+## cookie
+
+- `browser_cookie` 的 `list` 可按 `name`、`domain` 过滤；`set` 需要 `name`、`value`，`domain` 不传时从 `url` 取；`delete` 按 `name`；`clear` 清空本实例上下文。
+- 只给 cookie 的登录直接 `set`；断言会话时用 `list`。
+
+## 元素截图与 PDF
+
+- `browser_screenshot_element` 只截指定元素，自动滚入视野；只支持主页面。
+- `browser_pdf` 把整页打印为 PDF，支持 `landscape`、`printBackground`、`format`。
+
+## 接口响应
+
+- `browser_wait_for_response` 按 `urlContains` 与 `status` 等响应，调用前已到达的也能命中；超时错误里带最近响应。
+- 4xx/5xx 会自动写进 `browser_console`，`type` 为 `http`。
+
+## Shadow DOM
+
+- 现代组件库常把内容放在 Shadow DOM，普通选择器打不到。给 `browser_click`、`browser_type`、`browser_text`、`browser_wait_for`、`browser_screenshot_element` 传 `deep: true`，会递归穿透 `shadowRoot` 查找。
+- B 站评论区这类嵌套 Shadow DOM：先 `deep` 定位 `bili-comments` 内的元素，再操作。
+
+## 新页签
+
+- 带 `target="_blank"` 的链接，`browser_click` 会自动改用真实鼠标点击，避免 JS 点击被弹窗拦截；也可以显式传 `trusted: true`。
+- 需要主动开页签用 `browser_new_page`，传 `url` 并默认切换过去；`switch: false` 只建不切。
+- 真实点击只支持主页面，活动 frame 是 iframe 时先 `browser_frame main`。
+
 ## 定位策略
 
 - 优先稳定 `selector`（id、name、data-*、语义 class）
@@ -41,6 +78,33 @@ MCP 服务名 `chromium`，工具前缀 `browser_`。一个 MCP 服务共用一�
 - 命名 `编号-步骤-说明`
 - 异步页面先等文本/选择器，再等 1~2 秒截图
 - 需要标重点时优先用 `browser_screenshot_marked`，不要手写 HTML 再截：`marks` 传 `selector`、`text` 或 `rect`，自动编号 ①②③、画红框和文字；`mask` 脱敏，`crop: "marks"` 只截标记区域，默认 png
+- 截图后要知道图里的文字，用 `browser_image_text` 传本地图片路径，走本机 tesseract，无需浏览器实例；默认 `chi_sim+eng`，只出文字，不描述布局、颜色与图形。页面本身有文字时优先用 `browser_text` 或 `browser_eval`，更准更快
+
+## iframe
+
+后台页面常把功能放在 iframe 里，主文档里点不到。
+
+- `browser_frame` 的 `list` 列出本实例文档内全部 frame：`kind: "same"` 是同源，`kind: "oopif"` 是跨站。
+- `attach` 传 `frameId` 进入；之后 `browser_text`、`browser_click` 的 selector/文字、`browser_type`、`browser_select`、`browser_wait_for`、`browser_eval`、`browser_scroll` 都作用于该 frame。
+- `main` 回主页面；导航会自动回主页面。
+- 坐标点击、整页截图仍按主页面；`browser_screenshot_marked` 只能在主页面用，活动 frame 是 iframe 时会报错。
+- 跨站 iframe 内优先用 selector 或文字定位，不用坐标。
+
+## 下载
+
+- 点击下载后，用 `browser_wait_download` 等完成并拿绝对路径；可传 `filename` 精确匹配，默认等 30 秒。
+- `browser_downloads` 查看当前实例全部下载与状态；`action: "clear"` 清空列表。
+- 等待下载不阻塞同实例其他工具。
+
+## 弹窗
+
+- `alert`、`confirm`、`prompt`、`beforeunload` 默认自动接受，避免页面卡死，并记入历史。
+- `browser_dialog` 的 `accept` / `dismiss` 切换策略；`promptText` 填 prompt 内容；`list` 查看历史与当前策略；`clear` 清空历史。
+
+## 控制台与页面错误
+
+- `browser_console` 读取控制台输出、未捕获异常、日志与资源加载失败，最多保留 200 条；`limit` 控制返回条数，`clear` 清空。
+- 页面操作失败时先看这里，比截图更快定位问题。
 
 ## 登录态
 

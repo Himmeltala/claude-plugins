@@ -124,7 +124,7 @@
     },
     {
       "name": "browser",
-      "description": "无头浏览器 MCP：启动 Chromium，导航、点击、输入、下拉、翻页、等待、截图、滚动、上传与登录态注入。",
+      "description": "无头浏览器 MCP：启动 Chromium，导航、点击（含 Shadow DOM 与新页签）、悬停、键盘、输入、下拉、翻页、多态等待、截图、元素截图、PDF、滚动、上传、cookie、登录态、iframe、下载、接口等待、弹窗、控制台采集与本地图片文字识别。",
       "author": {
         "name": "Himmeltala"
       },

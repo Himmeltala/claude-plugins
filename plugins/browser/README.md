@@ -4,8 +4,8 @@
 
 ## 包含
 
-- Skill `headless-browser`：启动、定位、截图、登录态与常见页面套路
-- MCP `chromium`：导航、点击、输入、下拉、翻页、等待、截图、滚动、上传、写存储
+- Skill `headless-browser`：启动、定位、截图、iframe、下载、弹窗、控制台、登录态与常见页面套路
+- MCP `chromium`：导航、点击、输入、下拉、翻页、等待、截图、滚动、上传、写存储、iframe 切换、下载等待、弹窗策略、控制台采集、图片文字识别
 
 ## 使用
 
@@ -17,11 +17,35 @@
 
 一个 MCP 服务共用一个 Chromium 进程，每次 `browser_launch` 新建一个隔离浏览器上下文并返回 `instanceId`。不同实例的 cookie、localStorage、sessionStorage 互不可见，登录态各管各的，适合同一会话内多个代理用不同账号并行测试。不同实例的工具调用并行执行，同一实例内串行。`port` 只在创建进程时生效，进程已存在时忽略并返回实际端口。
 
-除 `browser_launch` 外，工具都可传 `instanceId`：只有一个实例时可省略，多个实例时必须传，否则报错并列出实例号。`browser_close` 传 `instanceId` 只关该实例，传 `all: true` 关闭全部并结束 Chromium 进程；关闭实例会立即中止该实例未完成的调用。
+除 `browser_launch` 与 `browser_image_text` 外，工具都可传 `instanceId`：只有一个实例时可省略，多个实例时必须传，否则报错并列出实例号。`browser_close` 传 `instanceId` 只关该实例，传 `all: true` 关闭全部并结束 Chromium 进程；关闭实例会立即中止该实例未完成的调用。
 
 ## 工具
 
-`browser_launch`、`browser_navigate`、`browser_click`、`browser_type`、`browser_select`、`browser_next_page`、`browser_wait_for`、`browser_text`、`browser_eval`、`browser_screenshot`、`browser_screenshot_marked`、`browser_scroll`、`browser_upload`、`browser_set_storage`、`browser_save_storage`、`browser_load_storage`、`browser_target`、`browser_close`
+`browser_launch`、`browser_navigate`、`browser_new_page`、`browser_click`、`browser_hover`、`browser_key`、`browser_type`、`browser_select`、`browser_next_page`、`browser_wait_for`、`browser_text`、`browser_eval`、`browser_screenshot`、`browser_screenshot_element`、`browser_screenshot_marked`、`browser_pdf`、`browser_scroll`、`browser_upload`、`browser_set_storage`、`browser_save_storage`、`browser_load_storage`、`browser_cookie`、`browser_target`、`browser_frame`、`browser_downloads`、`browser_wait_download`、`browser_wait_for_response`、`browser_dialog`、`browser_console`、`browser_image_text`、`browser_close`
+
+- `browser_image_text` 用本机 tesseract 识别图片文字，默认 `chi_sim+eng`，不需要浏览器实例；需先安装 `tesseract-ocr` 与中文语言包，可用 `TESSERACT_BIN` 覆盖路径
+
+多实例之外的四项能力：
+
+- iframe：`browser_frame` 列出、进入、退出 frame。同源走执行上下文，跨站走独立会话；进入后 JS 类工具跟随该 frame，坐标点击与截图仍按主页面，标记截图只能用主页面。
+- 下载：下载落到实例自己的目录；`browser_wait_download` 等完成并返回绝对路径，`browser_downloads` 查看列表。等待下载不占实例队列。
+- 弹窗：默认自动接受并记录历史，`browser_dialog` 可切换接受或拒绝、填写 prompt 文本、查看与清空历史。
+- 控制台：`browser_console` 读取控制台输出、未捕获异常、资源加载失败与 4xx/5xx，最多保留 200 条。
+
+交互与取证：
+
+- 等待：`browser_wait_for` 支持文字消失与元素的 `attached`/`detached`/`visible`/`hidden` 状态。
+- 悬停与键盘：`browser_hover`、`browser_key`；iframe 内 hover 退化为 JS 事件。
+- cookie：`browser_cookie` 读写、删除、清空本实例上下文的 cookie，可读 HttpOnly。
+- 元素截图：`browser_screenshot_element` 只截指定元素，仅主页面。
+- PDF：`browser_pdf` 导出整页 PDF。
+- 接口等待：`browser_wait_for_response` 按 URL 子串与状态码等响应；4xx/5xx 同时进控制台记录。
+
+实战补强：
+
+- Shadow DOM：`browser_click`、`browser_type`、`browser_text`、`browser_wait_for`、`browser_screenshot_element` 支持 `deep: true`，递归穿透 `shadowRoot`。
+- 新页签：`target="_blank"` 链接自动改用真实鼠标点击；`browser_new_page` 主动新建标签页并切换。
+- 启动预检：Chromium 不存在时立即报错并提示设置 `CHROMIUM_BIN`；插件不再写死该路径。
 
 - `browser_navigate` 支持 `timeoutMs`，慢页面超时后停止加载并返回 `timedOut: true`
 - `browser_eval` 结果超过 20000 字符时返回 `preview`，`maxChars: 0` 可关闭截断
