@@ -45,6 +45,8 @@ command -v ssh scp sshpass smbclient
 - `key_path` 走公钥，优先于密码。
 - `transport`：`auto`、`ssh`、`smb`；命令只走 SSH。
 - `strict_host_key: true` 时严格校验主机指纹。
+- `output_encoding`：强制输出解码，如 `cp936`、`utf-16-le`；默认依次尝试 UTF-8、带 BOM 或 NUL 的 UTF-16、GB18030。
+- `utf8_output: true`：Windows cmd 命令前加 `chcp 65001>nul`，减少中文乱码。
 
 也可用 `REMOTE_ACCESS_CONFIG` 指定其他配置文件路径。
 
@@ -55,7 +57,7 @@ command -v ssh scp sshpass smbclient
 | `remote_hosts` | 列出别名与连接信息，不含密码 |
 | `remote_probe` | 探测 22/445/3389/5985 |
 | `remote_exec` | SSH 执行命令，返回退出码、stdout、stderr |
-| `remote_upload` | 上传文件，优先 SCP，Windows 可回退 SMB |
+| `remote_upload` | 上传文件，优先 SCP，Windows 可回退 SMB；默认不覆盖远端，父目录不存在时自动创建 |
 | `remote_download` | 下载文件，默认不覆盖本地 |
 | `remote_list` | 列远端目录 |
 
@@ -65,17 +67,35 @@ command -v ssh scp sshpass smbclient
 {"alias": "linux01", "command": "df -h"}
 {"alias": "win185", "command": "Get-Service", "shell": "powershell"}
 {"alias": "win185", "local": "/tmp/a.txt", "remote": "C:\\Users\\Administrator\\a.txt"}
+{"alias": "win185", "local": "/tmp/app.jar", "remote": "D:\\apps\\app.jar", "overwrite": true}
 {"alias": "win185", "remote": "C:\\logs\\app.log", "local": "/tmp/app.log"}
 ```
+
+`shell: "powershell"` 会自动加 `$ProgressPreference='SilentlyContinue'`，避免非交互 SSH 下 `Write-Progress` 报控制台错误。
 
 ## 安全约定
 
 - 密码经 `SSHPASS` 环境变量或临时 `smbclient -A` 文件传递，不放进 argv。
 - 工具结果不返回密码。
-- 下载默认拒绝覆盖本地文件。
-- 命令默认 30 秒超时，最大 600 秒；输出截断到 64KB。
+- 上传默认拒绝覆盖远端文件，下载默认拒绝覆盖本地文件。
+- 命令默认 30 秒超时；文件传输默认 300 秒；最大 600 秒；输出截断到 64KB。
+- SCP 只在 SSH 连接失败（退出码 255）时回退 SMB，认证、权限、路径错误原样返回。
 - 删除、关机、重启等危险命令由 skill 要求先确认。
 - Windows 未开 OpenSSH 时，命令工具直接报错；按 `skills/remote-access/references/windows-openssh.md` 启用。
+
+## 返回约定
+
+- `remote_exec`、`remote_list`：连接成功即返回结果；非零退出码放在 `exitCode`，由调用方判断，不抛工具异常。
+- `remote_upload`、`remote_download`：失败抛工具异常；SCP 失败后 SMB 回退成功时，结果带 `scpError` 保留原始错误。
+- `remote_probe`、`remote_hosts`：只返回探测与清单数据，不执行变更。
+
+## 日志
+
+默认写 `~/.local/state/claude-remote/remote-access.log`，JSON Lines，按 5MB × 3 个文件轮转，权限 600。
+
+- `REMOTE_ACCESS_LOG`：换日志路径。
+- `REMOTE_ACCESS_LOG_LEVEL=debug`：额外记命令与截断后的 stdout/stderr；仍会脱敏 `password`、`SSHPASS`、`Authorization` 等字段。
+- 默认只记元数据：工具名、alias、耗时、退出码、transport、字节数、异常类型与消息。不记完整命令与输出。
 
 ## 安装
 

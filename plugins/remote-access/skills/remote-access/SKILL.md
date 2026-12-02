@@ -34,7 +34,8 @@ description: 连接 Linux 与 Windows 远程主机：SSH 执行命令、SCP 传�
 - `password` 可写明文，也可写 `${ENV:VAR}`；优先用环境变量。
 - 公钥登录写 `key_path`，可省略 `password`。
 - `transport`：`auto`、`ssh`、`smb`。命令只走 SSH；文件在 Windows 上可回退 SMB。
-- `shell`：`cmd` 或 `powershell`。
+- `shell`：`cmd` 或 `powershell`。用 `powershell` 会自动关掉进度条，避免 `Write-Progress` 报错。
+- `output_encoding`：输出解码，如 `cp936`、`utf-16-le`；`utf8_output: true` 会先执行 `chcp 65001`，中文乱码时优先试这两个。
 
 ## 选工具
 
@@ -68,7 +69,9 @@ Windows PowerShell：
 ```
 
 - 默认超时 30 秒，最大 600 秒。
-- 退出码、stdout、stderr 原样返回；不要只看 stdout。
+- Windows 上跑 PowerShell 用 `"shell": "powershell"`，不要把 `powershell -NoProfile -Command` 嵌进 cmd。嵌套会多一层引号转义，进度条在非交互 SSH 下还会报 `Write-Progress ... 拒绝访问`。
+- cmd 的 `timeout /t` 在 SSH 非交互会话里会报“不支持输入重新定向”，等待改用 `Start-Sleep`（配合 `shell: "powershell"`）。
+- 退出码、stdout、stderr 原样返回；不要只看 stdout。`findstr`、`netstat | findstr` 无匹配时返回 1 属正常。
 - 删除、关机、重启、格式化、覆盖系统文件前先向用户确认。
 
 ## 传文件
@@ -79,8 +82,10 @@ Windows PowerShell：
 {"alias": "win185", "remote": "C:\\logs\\app.log", "local": "/tmp/app.log"}
 ```
 
-- 下载默认不覆盖本地文件，需要覆盖传 `"overwrite": true`。
-- Windows 有 SSH 时走 SCP；没有 SSH 且配置了 `smb_share` 时走 SMB。
+- 上传默认不覆盖远端同名文件，下载默认不覆盖本地文件；需要覆盖传 `"overwrite": true`。重复部署同一路径时必须显式传，否则上传会被拒绝。
+- 上传默认自动创建缺失的父目录；不想让插件建目录时传 `"create_dirs": false`。
+- 文件传输默认超时 300 秒，可用 `timeout` 调整，最大 600 秒。
+- Windows 有 SSH 时走 SCP；只有 SSH 连接失败（退出码 255）且配置了 `smb_share` 时才回退 SMB，认证或路径错误直接报出。
 - SMB 上传不支持目录，目录先打包。
 - SMB 路径：`C:\Users\a.txt` 自动映射共享 `C$` 与路径 `Users/a.txt`；配置 `smb_share` 后可写共享相对路径。
 
@@ -104,7 +109,8 @@ MCP 不操作图形桌面，只做端口探测与命令提示。
 1. `remote_probe` 看端口。
 2. 命令失败看退出码与 stderr；SSH 255 多为网络、端口、账号或主机指纹问题。
 3. SMB 失败看共享名、账号权限、路径映射。
-4. 密码错误不重试轰炸账号；让用户核对或改用密钥。
+4. 需要复盘时看 `~/.local/state/claude-remote/remote-access.log`；默认只有元数据，设 `REMOTE_ACCESS_LOG_LEVEL=debug` 才记截断后的命令与输出。
+5. 密码错误不重试轰炸账号；让用户核对或改用密钥。
 
 ## 安全
 

@@ -3,19 +3,33 @@
  * @Author: Himmeltala
  * @Date: 2026-12-01
  * @LastEditors: Himmeltala
- * @LastEditTime: 2026-12-01
+ * @LastEditTime: 2026-12-02
  * @FilePath: /plugins/remote-access/mcp/server.py
 """
 from __future__ import annotations
 
 import json
 import sys
+import time
 import traceback
+from pathlib import Path
 
+import log
 import remote_tools
 
-SERVER_INFO = {"name": "remote", "version": "0.1.0"}
 DEFAULT_PROTOCOL = "2024-11-05"
+
+
+def _server_info() -> dict:
+    manifest_path = Path(__file__).resolve().parents[1] / ".claude-plugin" / "plugin.json"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"name": "remote", "version": "0.0.0"}
+    return {"name": "remote", "version": manifest.get("version", "0.0.0")}
+
+
+SERVER_INFO = _server_info()
 
 
 def _tool_text(text: str, is_error: bool = False) -> dict:
@@ -62,20 +76,40 @@ def handle_request(request: dict):
         arguments = params.get("arguments") or {}
         item = remote_tools.TOOLS.get(name)
         if item is None:
+            log.log_event({"event": "tool_call", "tool": name, "isError": True, "error": "unknown_tool"})
             return {
                 "jsonrpc": "2.0",
                 "id": request_id,
                 "result": _tool_text(f"未知工具：{name}", True),
             }
+        started = time.monotonic()
+        base = {"event": "tool_call", "tool": name, "alias": arguments.get("alias")}
+        if log.debug_enabled():
+            base["arguments"] = log.redact(json.dumps(arguments, ensure_ascii=False))[:1000]
         try:
             data = item["handler"](arguments)
         except Exception as exc:
             traceback.print_exc(file=sys.stderr)
+            base.update({
+                "durationMs": int((time.monotonic() - started) * 1000),
+                "isError": True,
+                "error": type(exc).__name__,
+                "message": log.redact(str(exc))[:1000],
+            })
+            log.log_event(base)
             return {
                 "jsonrpc": "2.0",
                 "id": request_id,
                 "result": _tool_text(str(exc), True),
             }
+        base.update(log.result_meta(data))
+        base["durationMs"] = int((time.monotonic() - started) * 1000)
+        base["isError"] = False
+        if log.debug_enabled() and isinstance(data, dict):
+            for key in ("stdout", "stderr", "output"):
+                if data.get(key):
+                    base[key] = log.redact(data[key])[:1000]
+        log.log_event(base)
         return {
             "jsonrpc": "2.0",
             "id": request_id,

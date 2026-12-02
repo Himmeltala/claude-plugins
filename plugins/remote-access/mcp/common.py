@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import signal
 import socket
 import subprocess
 import time
@@ -21,6 +22,7 @@ from pathlib import Path
 DEFAULT_CONFIG = Path.home() / ".config" / "claude-remote" / "hosts.json"
 OUTPUT_LIMIT = 65536
 DEFAULT_TIMEOUT = 30
+DEFAULT_TRANSFER_TIMEOUT = 300
 MAX_TIMEOUT = 600
 ENV_PATTERN = re.compile(r"^\$\{ENV:([A-Za-z_][A-Za-z0-9_]*)\}$")
 
@@ -35,6 +37,60 @@ class ExecResult:
     stdout: str
     stderr: str
     duration_ms: int
+
+
+@dataclass(frozen=True)
+class HostConfig:
+    alias: str
+    host: str
+    user: str
+    port: int = 22
+    os: str = "linux"
+    transport: str = "auto"
+    shell: str = "cmd"
+    smb_share: str = ""
+    output_encoding: str | None = None
+    utf8_output: bool = False
+    strict_host_key: bool = False
+    key_path: str | None = None
+    password: str | None = None
+    domain: str | None = None
+
+    @classmethod
+    def from_entry(cls, alias: str, entry: dict) -> "HostConfig":
+        for field in ("host", "user"):
+            if not isinstance(entry.get(field), str) or not entry[field].strip():
+                raise ToolError(f"主机 {alias} 缺少字段 {field}")
+        return cls(
+            alias=alias,
+            host=entry["host"],
+            user=entry["user"],
+            port=int(entry.get("port") or 22),
+            os=str(entry.get("os") or "linux").lower(),
+            transport=str(entry.get("transport") or "auto").lower(),
+            shell=str(entry.get("shell") or "cmd").lower(),
+            smb_share=str(entry.get("smb_share") or ""),
+            output_encoding=entry.get("output_encoding"),
+            utf8_output=bool(entry.get("utf8_output")),
+            strict_host_key=bool(entry.get("strict_host_key")),
+            key_path=entry.get("key_path"),
+            password=entry.get("password"),
+            domain=entry.get("domain"),
+        )
+
+    @property
+    def is_windows(self) -> bool:
+        return self.os == "windows"
+
+    @property
+    def smb_for_files(self) -> bool:
+        return self.transport == "smb"
+
+    def can_exec(self) -> bool:
+        return not (self.is_windows and self.transport == "smb")
+
+    def can_fallback_to_smb(self) -> bool:
+        return self.transport == "auto" and self.is_windows and bool(self.smb_share)
 
 
 def require_str(args: dict, key: str) -> str:
@@ -88,23 +144,14 @@ def load_config(path=None) -> dict:
     if not isinstance(hosts, dict):
         raise ToolError(f"配置文件缺少 hosts 对象：{file_path}")
     return data
-    hosts = data.get("hosts")
-    if not isinstance(hosts, dict):
-        raise ToolError(f"配置文件缺少 hosts 对象：{config_path}")
-    return data
 
 
-def resolve_host(name: str, config: dict) -> dict:
+def resolve_host(name: str, config: dict) -> HostConfig:
     hosts = config.get("hosts") or {}
     entry = hosts.get(name)
     if not isinstance(entry, dict):
         raise ToolError(f"未知主机别名：{name}")
-    for field in ("host", "user"):
-        if not isinstance(entry.get(field), str) or not entry[field].strip():
-            raise ToolError(f"主机 {name} 缺少字段 {field}")
-    result = dict(entry)
-    result["alias"] = name
-    return result
+    return HostConfig.from_entry(name, entry)
 
 
 def secret_value(value, field: str = "password") -> str:
@@ -120,7 +167,7 @@ def secret_value(value, field: str = "password") -> str:
     return env_value
 
 
-def truncate(text: str, limit: int = OUTPUT_LIMIT) -> str:
+def truncate(text, limit: int = OUTPUT_LIMIT) -> str:
     if text is None:
         return ""
     if len(text) <= limit:
@@ -128,22 +175,55 @@ def truncate(text: str, limit: int = OUTPUT_LIMIT) -> str:
     return text[:limit] + f"\n...[已截断，原始长度 {len(text)} 字符]"
 
 
-def decode_output(data) -> str:
+def _try_decode(data, encoding):
+    if not encoding:
+        return None
+    try:
+        return data.decode(encoding)
+    except (UnicodeDecodeError, LookupError):
+        return None
+
+
+def decode_output(data, preferred: str | None = None) -> str:
     if data is None:
         return ""
     if isinstance(data, str):
         return data
-    try:
-        return data.decode("utf-8")
-    except UnicodeDecodeError:
-        # Windows cmd 默认按 GBK/GB18030 输出中文
+    for encoding in (preferred, "utf-8"):
+        text = _try_decode(data, encoding)
+        if text is not None:
+            return text
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = _try_decode(data, "utf-16")
+        if text is not None:
+            return text
+    if b"\x00" in data:
+        for encoding in ("utf-16-le", "utf-16-be"):
+            text = _try_decode(data, encoding)
+            if text is not None:
+                return text
+    # Windows cmd 默认按 GBK/GB18030 输出中文
+    text = _try_decode(data, "gb18030")
+    if text is not None:
+        return text
+    return data.decode("utf-8", "replace")
+
+
+def _kill_process_group(proc) -> None:
+    # 超时只杀直接子进程会让 sshpass 下的 ssh 残留，整个进程组一起杀
+    if hasattr(os, "killpg"):
         try:
-            return data.decode("gb18030")
-        except UnicodeDecodeError:
-            return data.decode("utf-8", "replace")
+            os.killpg(proc.pid, signal.SIGKILL)
+            return
+        except (ProcessLookupError, PermissionError):
+            pass
+    try:
+        proc.kill()
+    except ProcessLookupError:
+        pass
 
 
-def run_command(argv, timeout: int = DEFAULT_TIMEOUT, env=None) -> ExecResult:
+def run_command(argv, timeout: int = DEFAULT_TIMEOUT, env=None, output_encoding: str | None = None) -> ExecResult:
     if not argv:
         raise ToolError("命令不能为空")
     merged_env = os.environ.copy()
@@ -151,24 +231,31 @@ def run_command(argv, timeout: int = DEFAULT_TIMEOUT, env=None) -> ExecResult:
         merged_env.update(env)
     started = time.monotonic()
     try:
-        completed = subprocess.run(
+        proc = subprocess.Popen(
             list(argv),
-            capture_output=True,
-            timeout=timeout,
-            env=merged_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             stdin=subprocess.DEVNULL,
+            env=merged_env,
+            start_new_session=True,
         )
-    except subprocess.TimeoutExpired as exc:
-        duration = int((time.monotonic() - started) * 1000)
-        output = decode_output(exc.stdout) + decode_output(exc.stderr)
-        raise ToolError(f"命令超时（{timeout} 秒）：{truncate(output)}") from exc
     except FileNotFoundError as exc:
         raise ToolError(f"命令不存在：{argv[0]}") from exc
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        _kill_process_group(proc)
+        stdout, stderr = proc.communicate()
+        if not stdout and not stderr:
+            stdout, stderr = exc.stdout, exc.stderr
+        duration = int((time.monotonic() - started) * 1000)
+        output = decode_output(stdout, output_encoding) + decode_output(stderr, output_encoding)
+        raise ToolError(f"命令超时（{timeout} 秒）：{truncate(output)}") from exc
     duration = int((time.monotonic() - started) * 1000)
     return ExecResult(
-        exit_code=completed.returncode,
-        stdout=truncate(decode_output(completed.stdout)),
-        stderr=truncate(decode_output(completed.stderr)),
+        exit_code=proc.returncode,
+        stdout=truncate(decode_output(stdout, output_encoding)),
+        stderr=truncate(decode_output(stderr, output_encoding)),
         duration_ms=duration,
     )
 
