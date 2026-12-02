@@ -10,8 +10,8 @@ MCP 服务名 `chromium`，工具前缀 `browser_`。同一进程复用一个 Ch
 ## 基本流程
 
 1. `browser_launch`：默认 1440×900；可用 `BROWSER_PROFILE` 隔离登录态
-2. `browser_navigate`：传 URL，可给 `readyText` 等关键文字出现
-3. 操作：`browser_click` / `browser_type` / `browser_select` / `browser_next_page`
+2. `browser_navigate`：传 URL，可给 `readyText` 等关键文字出现；返回 `readyTextFound`，为 `false` 表示等待超时、页面可能未就绪
+3. 操作：`browser_click` / `browser_type` / `browser_select` / `browser_next_page`；结果带 `ok`，元素未找到时 `ok: false`、`found: false`，原有 `result` 取值保留
 4. 等结果：`browser_wait_for`（文本或选择器）再 `browser_screenshot`
 5. 结束：`browser_close`
 
@@ -22,6 +22,7 @@ MCP 服务名 `chromium`，工具前缀 `browser_`。同一进程复用一个 Ch
 - 下拉用 `browser_select`：给字段标签和选项文字，原生 select 与自定义下拉都支持
 - 翻页用 `browser_next_page`：按 aria-label、title、文字和常见分页类名查找
 - 组件事件不响应模拟点击时，用 `browser_eval` 调页面实例或派发原生事件
+- 页面新开标签后，用 `browser_target` 的 `list` 列出标签、`attach` 传 `targetId` 切换操作目标
 
 ## 截图
 

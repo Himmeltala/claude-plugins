@@ -17,7 +17,7 @@
 
 ## 工具
 
-`browser_launch`、`browser_navigate`、`browser_click`、`browser_type`、`browser_select`、`browser_next_page`、`browser_wait_for`、`browser_text`、`browser_eval`、`browser_screenshot`、`browser_screenshot_marked`、`browser_scroll`、`browser_upload`、`browser_set_storage`、`browser_close`
+`browser_launch`、`browser_navigate`、`browser_click`、`browser_type`、`browser_select`、`browser_next_page`、`browser_wait_for`、`browser_text`、`browser_eval`、`browser_screenshot`、`browser_screenshot_marked`、`browser_scroll`、`browser_upload`、`browser_set_storage`、`browser_target`、`browser_close`
 
 ### 截图标注
 

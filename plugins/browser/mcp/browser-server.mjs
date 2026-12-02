@@ -13,23 +13,46 @@ import fsp from 'node:fs/promises'
 import net from 'node:net'
 import path from 'node:path'
 import process from 'node:process'
+import { fileURLToPath } from 'node:url'
 
 const CHROMIUM = process.env.CHROMIUM_BIN || '/usr/bin/chromium'
 const PROFILE = process.env.BROWSER_PROFILE || '/tmp/claude-browser-profile'
 const DEBUG_PORT = Number(process.env.BROWSER_PORT || 9444)
 const PROBE_HOSTS = ['127.0.0.1', '[::1]']
+const DEFAULT_WAIT_MS = 2000
+const DEFAULT_TIMEOUT_MS = 30000
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+// 版本号只认插件清单，避免与 serverInfo 各写一份后漂移。
+const PLUGIN_VERSION = (() => {
+  try {
+    const file = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.claude-plugin/plugin.json')
+    return JSON.parse(fs.readFileSync(file, 'utf8')).version || '0.1.0'
+  } catch {
+    return '0.1.0'
+  }
+})()
+
+const SEND_TIMEOUT_MS = 60000
 
 let proc = null
 let ws = null
 let sessionId = null
+let targetId = null
 let seq = 0
 const pending = new Map()
 
+// 通道断开时回收全部未结算命令，避免调用方永久挂起。
+function failPending(err) {
+  for (const { rej } of pending.values()) rej(err)
+  pending.clear()
+}
+
 async function connectWs(url) {
-  ws = new WebSocket(url)
-  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej })
-  ws.onmessage = (ev) => {
+  const sock = new WebSocket(url)
+  ws = sock
+  await new Promise((res, rej) => { sock.onopen = res; sock.onerror = rej })
+  sock.onmessage = (ev) => {
     const msg = JSON.parse(ev.data)
     if (msg.id && pending.has(msg.id)) {
       const { res, rej } = pending.get(msg.id)
@@ -37,13 +60,36 @@ async function connectWs(url) {
       msg.error ? rej(new Error(JSON.stringify(msg.error))) : res(msg.result)
     }
   }
+  // 标记连接失效，后续调用立即报「未启动」，不必等命令超时。
+  sock.onclose = () => {
+    if (ws === sock) ws = null
+    failPending(new Error('CDP 连接已断开'))
+  }
+  sock.onerror = () => {
+    if (ws === sock) ws = null
+    failPending(new Error('CDP 连接错误'))
+  }
 }
 
 function send(method, params = {}, sid = sessionId) {
   const id = ++seq
-  return new Promise((res, rej) => {
-    pending.set(id, { res, rej })
-    ws.send(JSON.stringify({ id, method, params, ...(sid ? { sessionId: sid } : {}) }))
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (!pending.has(id)) return
+      pending.delete(id)
+      reject(new Error(`CDP 命令超时：${method}`))
+    }, SEND_TIMEOUT_MS)
+    pending.set(id, {
+      res: (v) => { clearTimeout(timer); resolve(v) },
+      rej: (e) => { clearTimeout(timer); reject(e) },
+    })
+    try {
+      ws.send(JSON.stringify({ id, method, params, ...(sid ? { sessionId: sid } : {}) }))
+    } catch (e) {
+      pending.delete(id)
+      clearTimeout(timer)
+      reject(e)
+    }
   })
 }
 
@@ -63,16 +109,22 @@ function isPortFree(port, host) {
   })
 }
 
-// 从 start 起找第一个 IPv4/IPv6 都空闲的端口；端口被其他会话的 Chromium 占用时不再硬撞。
-async function pickFreePort(start, maxTries = 200) {
-  for (let port = start; port < start + maxTries; port++) {
-    let free = true
-    for (const host of PROBE_HOSTS) {
-      if (!(await isPortFree(port, host === '[::1]' ? '::1' : host))) { free = false; break }
-    }
-    if (free) return port
+async function isPortFreeAll(port) {
+  for (const host of PROBE_HOSTS) {
+    if (!(await isPortFree(port, host === '[::1]' ? '::1' : host))) return false
   }
-  throw new Error(`找不到空闲调试端口（${start}-${start + maxTries - 1}）`)
+  return true
+}
+
+// 从 start 起找 count 个 IPv4/IPv6 都空闲的端口；端口被其他会话的 Chromium 占用时不再硬撞。
+// 探测与绑定之间仍有竞态，spawnChrome 失败时由调用方换下一个候选端口。
+async function pickFreePorts(start, count, maxTries = 200) {
+  const ports = []
+  for (let port = start; port < start + maxTries && ports.length < count; port++) {
+    if (await isPortFreeAll(port)) ports.push(port)
+  }
+  if (ports.length < count) throw new Error(`找不到 ${count} 个空闲调试端口（${start}-${start + maxTries - 1}）`)
+  return ports
 }
 
 // Chromium 可能只监听 127.0.0.1，也可能只监听 [::1]，两个都探。
@@ -111,14 +163,23 @@ async function launch(args = {}) {
   if (proc) await close()
   const width = args.width || 1440
   const height = args.height || 900
-  // 显式传 port 时只用该端口；否则从默认端口开始找空闲端口，失败再换下一个。
-  const ports = args.port ? [args.port] : [...new Set([await pickFreePort(DEBUG_PORT), await pickFreePort(DEBUG_PORT + 1)])]
+  // 显式传 port 时只用该端口，且必须空闲，避免连到别人正在跑的 Chromium；否则找两个候选，失败再换下一个。
+  let ports
+  if (args.port) {
+    if (!(await isPortFreeAll(args.port))) throw new Error(`端口 ${args.port} 已被占用`)
+    ports = [args.port]
+  } else {
+    ports = await pickFreePorts(DEBUG_PORT, 2)
+  }
   let lastErr = null
   for (const port of ports) {
     try {
       const ver = await spawnChrome(port, width, height)
       await connectWs(ver.webSocketDebuggerUrl)
-      const { targetId } = await send('Target.createTarget', { url: 'about:blank' }, null)
+      // 复用 Chromium 启动自带的空白页，避免多出一个游离标签。
+      const { targetInfos } = await send('Target.getTargets', {}, null)
+      const page = targetInfos.find((t) => t.type === 'page')
+      targetId = page ? page.targetId : (await send('Target.createTarget', { url: 'about:blank' }, null)).targetId
       const attached = await send('Target.attachToTarget', { targetId, flatten: true }, null)
       sessionId = attached.sessionId
       await send('Page.enable')
@@ -135,20 +196,49 @@ async function launch(args = {}) {
 }
 
 async function close() {
+  failPending(new Error('浏览器已关闭'))
   try { ws?.close() } catch {}
   try { proc?.kill('SIGKILL') } catch {}
-  proc = null; ws = null; sessionId = null
+  proc = null; ws = null; sessionId = null; targetId = null
   return { ok: true }
 }
 
-async function navigate(url, waitMs = 2000, readyText = null) {
-  await send('Page.navigate', { url })
-  await sleep(waitMs)
-  if (readyText) await waitForText(readyText, 30000)
-  return { url, path: await evalJs('location.pathname + location.search'), title: await evalJs('document.title') }
+// 列出页面标签；页面新开标签后，用 attach 把后续操作切到目标标签。
+async function listTargets() {
+  const { targetInfos } = await send('Target.getTargets', {}, null)
+  return targetInfos
+    .filter((t) => t.type === 'page')
+    .map((t) => ({ targetId: t.targetId, url: t.url, title: t.title, current: t.targetId === targetId }))
 }
 
-async function waitForText(text, timeoutMs = 30000) {
+async function attachTarget(id) {
+  if (!id) throw new Error('attach 需要 targetId')
+  const { targetInfos } = await send('Target.getTargets', {}, null)
+  if (!targetInfos.some((t) => t.targetId === id && t.type === 'page')) throw new Error('目标不存在或不是页面：' + id)
+  const attached = await send('Target.attachToTarget', { targetId: id, flatten: true }, null)
+  sessionId = attached.sessionId
+  targetId = id
+  await send('Page.enable')
+  await send('Runtime.enable')
+  await send('DOM.enable')
+  return { ok: true, targetId: id }
+}
+
+async function navigate(url, waitMs = DEFAULT_WAIT_MS, readyText = null) {
+  await send('Page.navigate', { url })
+  await sleep(waitMs)
+  // 等待超时不抛错，把结果交给调用方判断。
+  const readyTextFound = readyText ? await waitForText(readyText, DEFAULT_TIMEOUT_MS) : null
+  return {
+    ok: true,
+    url,
+    path: await evalJs('location.pathname + location.search'),
+    title: await evalJs('document.title'),
+    readyTextFound,
+  }
+}
+
+async function waitForText(text, timeoutMs = DEFAULT_TIMEOUT_MS) {
   const end = Date.now() + timeoutMs
   while (Date.now() < end) {
     const t = await evalJs('document.body ? document.body.innerText : ""')
@@ -158,7 +248,7 @@ async function waitForText(text, timeoutMs = 30000) {
   return false
 }
 
-async function waitForSelector(selector, timeoutMs = 30000) {
+async function waitForSelector(selector, timeoutMs = DEFAULT_TIMEOUT_MS) {
   const end = Date.now() + timeoutMs
   while (Date.now() < end) {
     if (await evalJs(`!!document.querySelector(${JSON.stringify(selector)})`)) return true
@@ -181,16 +271,22 @@ function textClickJs(text, tagHint) {
   })()`
 }
 
+// 操作结果统一带 ok / found；result 保留原取值，兼容既有调用方。
+function status(result, extra = {}) {
+  const ok = ['CLICKED', 'TYPED', 'SCROLLED', 'SELECTED', 'SELECTED_NATIVE'].includes(result)
+  return { result, ok, found: ok, ...extra }
+}
+
 async function click(args) {
   if (args.selector) {
     const r = await evalJs(`(() => { const el=document.querySelector(${JSON.stringify(args.selector)}); if(!el) return 'NOT_FOUND'; el.scrollIntoView({block:'center'}); el.click(); return 'CLICKED'; })()`)
-    return { result: r, selector: args.selector }
+    return status(r, { selector: args.selector })
   }
-  if (args.text) return { result: await evalJs(textClickJs(args.text, args.tags)), text: args.text }
+  if (args.text) return status(await evalJs(textClickJs(args.text, args.tags)), { text: args.text })
   if (args.x !== undefined && args.y !== undefined) {
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: args.x, y: args.y, button: 'left', clickCount: 1 })
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: args.x, y: args.y, button: 'left', clickCount: 1 })
-    return { result: 'CLICKED', x: args.x, y: args.y }
+    return status('CLICKED', { x: args.x, y: args.y })
   }
   throw new Error('click 需要 selector、text 或 x/y')
 }
@@ -212,7 +308,7 @@ async function typeText(args) {
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
   }
-  return { result: r }
+  return status(r)
 }
 
 async function selectOption(labelText, optionText, selector) {
@@ -243,8 +339,8 @@ async function selectOption(labelText, optionText, selector) {
     trigger.click();
     return 'OPEN';
   })()`)
-  if (open === 'SELECTED_NATIVE') return { result: open, labelText, optionText }
-  if (open !== 'OPEN') return { result: open }
+  if (open === 'SELECTED_NATIVE') return status(open, { labelText, optionText })
+  if (open !== 'OPEN') return status(open, { labelText, optionText })
   await sleep(700)
   const picked = await evalJs(`(() => {
     const norm=s=>(s||'').replace(/\\s+/g,'');
@@ -258,7 +354,7 @@ async function selectOption(labelText, optionText, selector) {
     el.click();
     return 'SELECTED';
   })()`)
-  return { result: picked, labelText, optionText }
+  return status(picked, { labelText, optionText })
 }
 
 async function nextPage() {
@@ -276,7 +372,7 @@ async function nextPage() {
     return 'CLICKED';
   })()`)
   await sleep(1500)
-  return { result: r }
+  return status(r)
 }
 
 async function screenshot(filePath, fullPage = false) {
@@ -287,18 +383,8 @@ async function screenshot(filePath, fullPage = false) {
   return { ok: true, path: filePath, bytes: fs.statSync(filePath).size }
 }
 
-// 截图并给目标位置加框、编号和文字；支持元素、文字、矩形区域、打码与裁剪。
-async function screenshotMarked(args = {}) {
-  const filePath = args.path
-  const marks = Array.isArray(args.marks) ? args.marks : []
-  const fullPage = !!args.fullPage
-  const crop = args.crop === 'marks'
-  const margin = args.margin == null ? 24 : Number(args.margin)
-  const numbered = args.numbered !== false
-  if (!filePath) throw new Error('path 不能为空')
-  if (!marks.length) throw new Error('marks 不能为空')
-
-  const pickExpr = `(m) => {
+// 页面内定位标记目标：矩形直接返回 null，否则按 selector 或可见文字找元素。
+const MARK_PICK_EXPR = `(m) => {
     if (m.rect) return null
     if (m.selector) return document.querySelector(m.selector)
     if (!m.text) return null
@@ -312,20 +398,21 @@ async function screenshotMarked(args = {}) {
     return any[0] || null
   }`
 
-  if (!fullPage && !crop) {
-    await evalJs(`(() => {
-      const pick = ${pickExpr}
-      for (const m of ${JSON.stringify(marks)}) {
-        const el = pick(m)
-        if (el) { el.scrollIntoView({ block: 'center' }); break }
-      }
-      return 'ok'
-    })()`)
-    await sleep(300)
-  }
+async function scrollToFirstMark(marks) {
+  await evalJs(`(() => {
+    const pick = ${MARK_PICK_EXPR}
+    for (const m of ${JSON.stringify(marks)}) {
+      const el = pick(m)
+      if (el) { el.scrollIntoView({ block: 'center' }); break }
+    }
+    return 'ok'
+  })()`)
+}
 
-  const raw = await evalJs(`(() => {
-    const pick = ${pickExpr}
+// 度量标记在文档与视口中的坐标，返回纯数据。
+async function measureMarks(marks) {
+  return evalJs(`(() => {
+    const pick = ${MARK_PICK_EXPR}
     return ${JSON.stringify(marks)}.map((m, i) => {
       let x, y, w, h
       if (m.rect) {
@@ -351,9 +438,12 @@ async function screenshotMarked(args = {}) {
       }
     })
   })()`)
+}
 
-  const useDocCoords = fullPage || crop
-  const symbols = (n) => (n >= 1 && n <= 20) ? String.fromCharCode(0x245F + n) : `[${n}]`
+const symbols = (n) => (n >= 1 && n <= 20) ? String.fromCharCode(0x245F + n) : `[${n}]`
+
+// 给度量结果补编号、符号和显示文字，并生成图例。
+function annotateMarks(raw, numbered) {
   const found = raw.filter((b) => b.found)
   const legend = []
   raw.forEach((b, i) => {
@@ -365,7 +455,11 @@ async function screenshotMarked(args = {}) {
     else b.display = title
     if (b.found) legend.push(`${b.symbol ? b.symbol + ' ' : ''}${title || `标记 ${i + 1}`}`.trim())
   })
+  return { found, legend }
+}
 
+// 把度量结果渲染成页面上的标注层，截图后移除。
+async function renderMarkLayer(raw, useDocCoords) {
   await evalJs(`(() => {
     document.getElementById('__mcp_mark_layer')?.remove()
     const doc = ${useDocCoords}
@@ -398,6 +492,41 @@ async function screenshotMarked(args = {}) {
     document.documentElement.appendChild(layer)
     return 'ok'
   })()`)
+}
+
+// 计算只截标记区域的裁剪框（文档坐标）。
+function planCrop(found, margin) {
+  const labelRoom = 42
+  const xs = found.map((b) => b.dx - b.pad - margin)
+  const ys = found.map((b) => b.dy - b.pad - margin - labelRoom)
+  const xe = found.map((b) => b.dx + b.w + b.pad + margin)
+  const ye = found.map((b) => b.dy + b.h + b.pad + margin)
+  const x = Math.max(0, Math.min(...xs))
+  const y = Math.max(0, Math.min(...ys))
+  return { x, y, width: Math.max(...xe) - x, height: Math.max(...ye) - y, scale: 1 }
+}
+
+// 截图并给目标位置加框、编号和文字；支持元素、文字、矩形区域、打码与裁剪。
+async function screenshotMarked(args = {}) {
+  const filePath = args.path
+  const marks = Array.isArray(args.marks) ? args.marks : []
+  const fullPage = !!args.fullPage
+  const crop = args.crop === 'marks'
+  const margin = args.margin == null ? 24 : Number(args.margin)
+  const numbered = args.numbered !== false
+  if (!filePath) throw new Error('path 不能为空')
+  if (!marks.length) throw new Error('marks 不能为空')
+
+  if (!fullPage && !crop) {
+    await scrollToFirstMark(marks)
+    await sleep(300)
+  }
+
+  const raw = await measureMarks(marks)
+  const { found, legend } = annotateMarks(raw, numbered)
+  const useDocCoords = fullPage || crop
+
+  await renderMarkLayer(raw, useDocCoords)
 
   const params = {
     format: args.format || 'png',
@@ -406,14 +535,7 @@ async function screenshotMarked(args = {}) {
   if (params.format === 'jpeg') params.quality = args.quality ?? 80
   if (crop) {
     if (!found.length) throw new Error('没有可用标记，无法按 marks 裁剪')
-    const labelRoom = 42
-    const xs = found.map((b) => b.dx - b.pad - margin)
-    const ys = found.map((b) => b.dy - b.pad - margin - labelRoom)
-    const xe = found.map((b) => b.dx + b.w + b.pad + margin)
-    const ye = found.map((b) => b.dy + b.h + b.pad + margin)
-    const x = Math.max(0, Math.min(...xs))
-    const y = Math.max(0, Math.min(...ys))
-    params.clip = { x, y, width: Math.max(...xe) - x, height: Math.max(...ye) - y, scale: 1 }
+    params.clip = planCrop(found, margin)
   }
 
   try {
@@ -433,56 +555,76 @@ async function uploadFile(selector, filePath) {
   return { ok: true, selector, filePath }
 }
 
-const tools = [
+// 工具注册表：schema 与执行逻辑同处一条，tools/list 与调用分发都从这里派生。
+const registry = [
   {
     name: 'browser_launch',
     description: '启动无头 Chromium（进程内复用一个实例）',
     inputSchema: { type: 'object', properties: { width: { type: 'number' }, height: { type: 'number' }, port: { type: 'number' } } },
+    run: (args) => launch(args),
   },
   {
     name: 'browser_navigate',
     description: '打开 URL，可等待指定文本出现',
     inputSchema: { type: 'object', properties: { url: { type: 'string' }, waitMs: { type: 'number' }, readyText: { type: 'string' } }, required: ['url'] },
+    run: (args) => navigate(args.url, args.waitMs ?? DEFAULT_WAIT_MS, args.readyText),
   },
   {
     name: 'browser_click',
     description: '点击元素：按 selector、按可见文字或按坐标',
     inputSchema: { type: 'object', properties: { selector: { type: 'string' }, text: { type: 'string' }, tags: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' } } },
+    run: (args) => click(args),
   },
   {
     name: 'browser_type',
     description: '向输入框写入文本（触发 input/change）',
     inputSchema: { type: 'object', properties: { selector: { type: 'string' }, text: { type: 'string' }, clear: { type: 'boolean' }, enter: { type: 'boolean' } }, required: ['selector', 'text'] },
+    run: (args) => typeText(args),
   },
   {
     name: 'browser_select',
     description: '选择下拉选项：支持原生 select 与自定义下拉，按字段标签与选项文字定位',
     inputSchema: { type: 'object', properties: { labelText: { type: 'string' }, optionText: { type: 'string' }, selector: { type: 'string' } }, required: ['labelText', 'optionText'] },
+    run: (args) => selectOption(args.labelText, args.optionText, args.selector),
   },
   {
     name: 'browser_next_page',
     description: '点击分页“下一页”：按 aria-label、title、文字与常见分页类名查找',
     inputSchema: { type: 'object', properties: {} },
+    run: () => nextPage(),
   },
   {
     name: 'browser_wait_for',
     description: '等待文本或选择器出现',
     inputSchema: { type: 'object', properties: { text: { type: 'string' }, selector: { type: 'string' }, timeoutMs: { type: 'number' } } },
+    run: async (args) => {
+      let found
+      if (args.selector) found = await waitForSelector(args.selector, args.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+      else if (args.text) found = await waitForText(args.text, args.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+      else throw new Error('需要 text 或 selector')
+      return { found, ok: found }
+    },
   },
   {
     name: 'browser_text',
     description: '读取页面或指定元素的 innerText',
     inputSchema: { type: 'object', properties: { selector: { type: 'string' } } },
+    run: (args) => {
+      if (args.selector) return evalJs(`(() => { const el=document.querySelector(${JSON.stringify(args.selector)}); return el?el.innerText:null })()`)
+      return evalJs('document.body ? document.body.innerText : ""')
+    },
   },
   {
     name: 'browser_eval',
     description: '在页面执行 JS 并返回结果',
     inputSchema: { type: 'object', properties: { expression: { type: 'string' } }, required: ['expression'] },
+    run: (args) => evalJs(args.expression),
   },
   {
     name: 'browser_screenshot',
     description: '截图保存到本地路径',
     inputSchema: { type: 'object', properties: { path: { type: 'string' }, fullPage: { type: 'boolean' } }, required: ['path'] },
+    run: (args) => screenshot(args.path, args.fullPage),
   },
   {
     name: 'browser_screenshot_marked',
@@ -520,96 +662,111 @@ const tools = [
       },
       required: ['path', 'marks'],
     },
+    run: (args) => screenshotMarked(args),
   },
   {
     name: 'browser_scroll',
     description: '滚动：坐标或元素滚入视野',
     inputSchema: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, selector: { type: 'string' } } },
+    run: async (args) => {
+      if (args.selector) {
+        const r = await evalJs(`(() => { const el=document.querySelector(${JSON.stringify(args.selector)}); if(!el) return 'NOT_FOUND'; el.scrollIntoView({block:'center'}); return 'SCROLLED'; })()`)
+        return status(r, { selector: args.selector })
+      }
+      await evalJs(`window.scrollBy(${args.x || 0}, ${args.y || 0})`)
+      return { ok: true }
+    },
   },
   {
     name: 'browser_upload',
     description: '给 input[type=file] 设置本地文件',
     inputSchema: { type: 'object', properties: { selector: { type: 'string' }, filePath: { type: 'string' } }, required: ['selector', 'filePath'] },
+    run: (args) => uploadFile(args.selector, args.filePath),
   },
   {
     name: 'browser_set_storage',
     description: '写入 sessionStorage/localStorage（用于登录态注入）',
     inputSchema: { type: 'object', properties: { type: { type: 'string', enum: ['session', 'local'] }, key: { type: 'string' }, value: { type: 'string' } }, required: ['type', 'key', 'value'] },
+    run: async (args) => {
+      const store = args.type === 'local' ? 'localStorage' : 'sessionStorage'
+      await evalJs(`${store}.setItem(${JSON.stringify(args.key)}, ${JSON.stringify(args.value)})`)
+      return { ok: true, type: args.type, key: args.key }
+    },
+  },
+  {
+    name: 'browser_target',
+    description: '列出页面标签或切换到指定标签（页面新开标签后使用）',
+    inputSchema: { type: 'object', properties: { action: { type: 'string', enum: ['list', 'attach'] }, targetId: { type: 'string' } }, required: ['action'] },
+    run: (args) => {
+      if (args.action === 'list') return listTargets()
+      if (args.action === 'attach') return attachTarget(args.targetId)
+      throw new Error('action 需要 list 或 attach')
+    },
   },
   {
     name: 'browser_close',
     description: '关闭浏览器',
     inputSchema: { type: 'object', properties: {} },
+    run: () => close(),
   },
 ]
 
-async function runTool(name, args) {
-  if (name === 'browser_launch') return launch(args)
-  if (!ws) throw new Error('浏览器未启动，先调用 browser_launch')
-  if (name === 'browser_navigate') return navigate(args.url, args.waitMs ?? 2000, args.readyText)
-  if (name === 'browser_click') return click(args)
-  if (name === 'browser_type') return typeText(args)
-  if (name === 'browser_select') return selectOption(args.labelText, args.optionText, args.selector)
-  if (name === 'browser_next_page') return nextPage()
-  if (name === 'browser_wait_for') {
-    if (args.selector) return { found: await waitForSelector(args.selector, args.timeoutMs ?? 30000) }
-    if (args.text) return { found: await waitForText(args.text, args.timeoutMs ?? 30000) }
-    throw new Error('需要 text 或 selector')
-  }
-  if (name === 'browser_text') {
-    if (args.selector) return evalJs(`(() => { const el=document.querySelector(${JSON.stringify(args.selector)}); return el?el.innerText:null })()`)
-    return evalJs('document.body ? document.body.innerText : ""')
-  }
-  if (name === 'browser_eval') return evalJs(args.expression)
-  if (name === 'browser_screenshot') return screenshot(args.path, args.fullPage)
-  if (name === 'browser_screenshot_marked') return screenshotMarked(args)
-  if (name === 'browser_scroll') {
-    if (args.selector) return { result: await evalJs(`(() => { const el=document.querySelector(${JSON.stringify(args.selector)}); if(!el) return 'NOT_FOUND'; el.scrollIntoView({block:'center'}); return 'SCROLLED'; })()`) }
-    await evalJs(`window.scrollBy(${args.x || 0}, ${args.y || 0})`)
-    return { ok: true }
-  }
-  if (name === 'browser_upload') return uploadFile(args.selector, args.filePath)
-  if (name === 'browser_set_storage') {
-    const store = args.type === 'local' ? 'localStorage' : 'sessionStorage'
-    await evalJs(`${store}.setItem(${JSON.stringify(args.key)}, ${JSON.stringify(args.value)})`)
-    return { ok: true, type: args.type, key: args.key }
-  }
-  if (name === 'browser_close') return close()
-  throw new Error('未知工具：' + name)
+const tools = registry.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }))
+const toolByName = new Map(registry.map((t) => [t.name, t]))
+
+async function runTool(name, args = {}) {
+  const tool = toolByName.get(name)
+  if (!tool) throw new Error('未知工具：' + name)
+  if (name !== 'browser_launch' && !ws) throw new Error('浏览器未启动，先调用 browser_launch')
+  return tool.run(args)
 }
 
 function sendMsg(obj) { process.stdout.write(JSON.stringify(obj) + '\n') }
 
-let buffer = ''
-process.stdin.setEncoding('utf8')
-process.stdin.on('data', async (chunk) => {
-  buffer += chunk
-  let idx
-  while ((idx = buffer.indexOf('\n')) >= 0) {
-    const line = buffer.slice(0, idx).trim()
-    buffer = buffer.slice(idx + 1)
-    if (!line) continue
-    let msg
-    try { msg = JSON.parse(line) } catch { continue }
-    if (msg.id === undefined) continue
-    try {
-      if (msg.method === 'initialize') {
-        sendMsg({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'chromium', version: '0.1.0' } } })
-      } else if (msg.method === 'tools/list') {
-        sendMsg({ jsonrpc: '2.0', id: msg.id, result: { tools } })
-      } else if (msg.method === 'tools/call') {
-        const { name, arguments: args = {} } = msg.params || {}
-        const result = await runTool(name, args)
-        sendMsg({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result, null, 2) }] } })
-      } else if (msg.method === 'ping') {
-        sendMsg({ jsonrpc: '2.0', id: msg.id, result: {} })
-      } else {
-        sendMsg({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not found: ' + msg.method } })
-      }
-    } catch (e) {
-      sendMsg({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: e.message } })
+async function handleMessage(msg) {
+  try {
+    if (msg.method === 'initialize') {
+      sendMsg({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'chromium', version: PLUGIN_VERSION } } })
+    } else if (msg.method === 'tools/list') {
+      sendMsg({ jsonrpc: '2.0', id: msg.id, result: { tools } })
+    } else if (msg.method === 'tools/call') {
+      const { name, arguments: args = {} } = msg.params || {}
+      const result = await runTool(name, args)
+      sendMsg({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result, null, 2) }] } })
+    } else if (msg.method === 'ping') {
+      sendMsg({ jsonrpc: '2.0', id: msg.id, result: {} })
+    } else {
+      sendMsg({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not found: ' + msg.method } })
     }
+  } catch (e) {
+    sendMsg({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: e.message } })
   }
-})
-process.stdin.resume()
-process.on('SIGTERM', async () => { await close(); process.exit(0) })
+}
+
+// 逐条串行执行：同一浏览器会话上的工具调用不能交错。
+function startServer() {
+  let buffer = ''
+  let queue = Promise.resolve()
+  process.stdin.setEncoding('utf8')
+  process.stdin.on('data', (chunk) => {
+    buffer += chunk
+    let idx
+    while ((idx = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, idx).trim()
+      buffer = buffer.slice(idx + 1)
+      if (!line) continue
+      let msg
+      try { msg = JSON.parse(line) } catch { continue }
+      if (msg.id === undefined) continue
+      queue = queue.then(() => handleMessage(msg))
+    }
+  })
+  process.stdin.resume()
+  process.on('SIGTERM', async () => { await close(); process.exit(0) })
+}
+
+// 作为入口运行时才接管 stdio；被测试导入时不启动服务。
+const entryPath = process.argv[1] ? path.resolve(process.argv[1]) : ''
+if (entryPath === fileURLToPath(import.meta.url)) startServer()
+
+export { annotateMarks, planCrop, status, symbols }
