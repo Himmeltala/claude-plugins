@@ -28,15 +28,32 @@ function readVersion() {
 }
 
 const VERSION = readVersion()
+const DEFAULT_CONFIG_FILE = path.join(os.homedir(), '.config', 'claude-database', 'connections.json')
+
+function configFile() {
+  return process.env.DB_CONFIG_FILE || DEFAULT_CONFIG_FILE
+}
 
 function loadConnections() {
   try {
     if (process.env.DB_CONNECTIONS) return JSON.parse(process.env.DB_CONNECTIONS)
-    if (process.env.DB_CONFIG_FILE) return JSON.parse(fs.readFileSync(process.env.DB_CONFIG_FILE, 'utf8'))
+    const file = configFile()
+    if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8'))
   } catch (e) {
     throw new Error('连接配置解析失败：' + e.message)
   }
   return {}
+}
+
+function persistConnections(connections) {
+  const file = configFile()
+  const dir = path.dirname(file)
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const temp = path.join(dir, `.connections.${process.pid}.tmp`)
+  fs.writeFileSync(temp, JSON.stringify(connections, null, 2), { mode: 0o600 })
+  fs.renameSync(temp, file)
+  fs.chmodSync(file, 0o600)
+  return file
 }
 
 function findJars(dir) {
@@ -196,10 +213,14 @@ const tools = [
   },
   {
     name: 'db_add_connection',
-    description: '注册连接，仅当前会话内存有效，不写任何文件',
+    description: '注册连接；默认仅当前会话内存有效，persist=true 写入配置文件',
     inputSchema: {
       type: 'object',
-      properties: { name: { type: 'string' }, ...inlineProps },
+      properties: {
+        name: { type: 'string' },
+        persist: { type: 'boolean', description: '写入 DB_CONFIG_FILE 或 ~/.config/claude-database/connections.json' },
+        ...inlineProps,
+      },
       required: ['name'],
     },
   },
@@ -264,7 +285,7 @@ async function runTool(name, args, requestKey) {
     const conns = allConnections()
     return Object.entries(conns).map(([k, v]) => ({
       name: k,
-      source: runtimeConns.has(k) ? 'memory' : (envConns[k] ? 'env' : 'unknown'),
+      source: runtimeConns.has(k) ? 'memory' : (process.env.DB_CONNECTIONS ? 'env' : (envConns[k] ? 'file' : 'unknown')),
       type: v.type || 'mysql',
       host: v.host,
       port: v.port,
@@ -272,11 +293,23 @@ async function runTool(name, args, requestKey) {
     }))
   }
   if (name === 'db_add_connection') {
-    const { name: connName, ...cfg } = args
+    const { name: connName, persist, ...cfg } = args
     if (!connName) throw new Error('缺少 name')
     if (!cfg.host && !cfg.url) throw new Error('缺少 host 或 url')
     runtimeConns.set(connName, cfg)
-    return { ok: true, name: connName, scope: 'memory', note: '仅当前 MCP 进程有效，会话重启后需重新注册' }
+    if (!persist) {
+      return { ok: true, name: connName, scope: 'memory', note: '仅当前 MCP 进程有效，会话重启后需重新注册；persist=true 可写入配置文件' }
+    }
+    const file = configFile()
+    const saved = { ...(fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}), [connName]: cfg }
+    persistConnections(saved)
+    return {
+      ok: true,
+      name: connName,
+      scope: 'file',
+      path: file,
+      note: cfg.password && !cfg.passwordEnv ? '密码以明文写入 600 权限配置文件，建议改用 passwordEnv' : '已写入配置文件',
+    }
   }
   if (name === 'db_remove_connection') {
     if (!runtimeConns.delete(args.name)) throw new Error('内存中没有该连接：' + args.name)

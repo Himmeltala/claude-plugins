@@ -28,6 +28,7 @@ description: 用 MCP 生成或修改 Word 文档：检查结构、整篇生成�
 | 模板换文字 | `word_fill_placeholders` |
 | 模板换表格数据 | `word_fill_table` |
 | 改已有文档的文字或段落 | `word_edit` |
+| 给已有文档补图片/图注 | `word_insert_image` |
 | 把已有文档抽成 Markdown | `word_extract_markdown` |
 
 流程：先 `word_inspect` 看模板；按任务选写入工具；写完再 `word_inspect` 读回验证。

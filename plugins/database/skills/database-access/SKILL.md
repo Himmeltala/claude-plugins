@@ -20,7 +20,7 @@ MCP 服务名 `db`，工具前缀 `db_`。连接信息随调用传，不依赖�
 三种用法：
 
 1. 每次调用直接带库信息，什么都不用准备。
-2. 先 `db_add_connection` 注册到内存，再按 `connection` 名引用；会话重启失效，不写文件。
+2. 先 `db_add_connection` 注册到内存，再按 `connection` 名引用；会话重启失效。传 `persist: true` 写入 `DB_CONFIG_FILE`，未设置时写 `~/.config/claude-database/connections.json`。
 3. 可选默认连接：`~/.claude/settings.json` 的 `env` 写 `DB_CONNECTIONS`，或 `DB_CONFIG_FILE` 指向 JSON。格式见 `references/connections.md`。
 
 ## 工具
@@ -28,7 +28,7 @@ MCP 服务名 `db`，工具前缀 `db_`。连接信息随调用传，不依赖�
 | 工具 | 用途 |
 |---|---|
 | `db_list_connections` | 列出连接（不含密码） |
-| `db_add_connection` | 注册连接到内存 |
+| `db_add_connection` | 注册连接；`persist: true` 写入配置文件 |
 | `db_remove_connection` | 移除内存中的连接 |
 | `db_ping` | 测连接、看产品与版本 |
 | `db_query` | 只执行返回结果集的语句（SELECT、SHOW、EXPLAIN 等），默认最多 200 行 |

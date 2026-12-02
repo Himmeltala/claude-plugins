@@ -33,6 +33,7 @@ claude plugin install office@himmeltala-claude-plugins
 | `word_fill_placeholders` | 替换正文、表格、页眉页脚中的占位符 |
 | `word_fill_table` | 按序号或表头定位表格，替换或追加数据行 |
 | `word_edit` | 编辑已有文档：替换文字、插入或删除段落、删除表格 |
+| `word_insert_image` | 向已有文档追加图片与图注，文末或指定段落后 |
 | `word_extract_markdown` | 按文档顺序把正文抽取为 Markdown 文件 |
 | `excel_inspect` | 查看 xlsx 结构：sheet、维度、合并、列宽、样例行 |
 | `excel_read` | 按区域或表头读取数据，默认 5 行 |

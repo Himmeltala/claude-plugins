@@ -308,3 +308,48 @@ class TestWordEdit(unittest.TestCase):
                     "path": str(path), "operation": "replace",
                     "find": "x*", "replace": "Z", "regex": True,
                 })
+
+
+class TestWordInsertImage(unittest.TestCase):
+    def test_append_image_with_caption(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "doc.docx"
+            image = Path(d) / "dot.png"
+            image.write_bytes(PNG_1PX)
+            Document().save(path)
+
+            res = word.word_insert_image({
+                "path": str(path), "image": str(image),
+                "caption": "图 1 测试", "width_cm": 2,
+            })
+            self.assertEqual(res["caption"], "图 1 测试")
+            doc = Document(path)
+            self.assertEqual(len(doc.inline_shapes), 1)
+            self.assertEqual(doc.paragraphs[-1].text, "图 1 测试")
+
+    def test_insert_after_paragraph(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "doc.docx"
+            image = Path(d) / "dot.png"
+            image.write_bytes(PNG_1PX)
+            doc = Document()
+            doc.add_paragraph("第一段")
+            doc.add_paragraph("结尾")
+            doc.save(path)
+
+            word.word_insert_image({
+                "path": str(path), "image": str(image),
+                "position": "after", "selector": "第一段",
+            })
+            texts = [p.text for p in Document(path).paragraphs]
+            self.assertEqual(texts[0], "第一段")
+            self.assertEqual(len(Document(path).inline_shapes), 1)
+
+    def test_missing_image_raises(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "doc.docx"
+            Document().save(path)
+            with self.assertRaises(common.ToolError):
+                word.word_insert_image({
+                    "path": str(path), "image": str(Path(d) / "missing.png"),
+                })

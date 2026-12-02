@@ -21,6 +21,8 @@ const DEBUG_PORT = Number(process.env.BROWSER_PORT || 9444)
 const PROBE_HOSTS = ['127.0.0.1', '[::1]']
 const DEFAULT_WAIT_MS = 2000
 const DEFAULT_TIMEOUT_MS = 30000
+const DEFAULT_NAV_TIMEOUT_MS = 30000
+const DEFAULT_EVAL_MAX_CHARS = 20000
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // 版本号只认插件清单，避免与 serverInfo 各写一份后漂移。
@@ -187,6 +189,7 @@ async function launch(args = {}) {
       await send('Page.enable')
       await send('Runtime.enable')
       await send('DOM.enable')
+      await send('Network.enable')
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
       return { ok: true, port, width, height }
     } catch (e) {
@@ -238,8 +241,14 @@ async function attachTarget(id) {
   return { ok: true, targetId: id }
 }
 
-async function navigate(url, waitMs = DEFAULT_WAIT_MS, readyText = null) {
-  await send('Page.navigate', { url })
+async function navigate(url, waitMs = DEFAULT_WAIT_MS, readyText = null, timeoutMs = DEFAULT_NAV_TIMEOUT_MS) {
+  // 慢页面可能让 Page.navigate 长时间不返回；超时后停止加载，把状态交给调用方判断。
+  let timedOut = false
+  const nav = send('Page.navigate', { url }).catch(() => null)
+  await Promise.race([nav, sleep(timeoutMs).then(() => { timedOut = true })])
+  if (timedOut) {
+    try { await send('Page.stopLoading', {}) } catch {}
+  }
   await sleep(waitMs)
   // 等待超时不抛错，把结果交给调用方判断。
   const readyTextFound = readyText ? await waitForText(readyText, DEFAULT_TIMEOUT_MS) : null
@@ -249,6 +258,84 @@ async function navigate(url, waitMs = DEFAULT_WAIT_MS, readyText = null) {
     path: await evalJs('location.pathname + location.search'),
     title: await evalJs('document.title'),
     readyTextFound,
+    timedOut,
+  }
+}
+
+// 大对象或大文本先截断，避免把整页 localStorage 塞进模型上下文。
+function clampEvalResult(value, maxChars) {
+  if (!maxChars || maxChars <= 0) return value
+  const text = typeof value === 'string' ? value : JSON.stringify(value)
+  if (text === undefined || text.length <= maxChars) return value
+  return {
+    truncated: true,
+    originalLength: text.length,
+    maxChars,
+    preview: text.slice(0, maxChars),
+  }
+}
+
+function normalizeCookie(raw) {
+  const cookie = {
+    name: raw.name,
+    value: raw.value,
+    domain: raw.domain,
+    path: raw.path || '/',
+    secure: !!raw.secure,
+    httpOnly: !!raw.httpOnly,
+  }
+  if (typeof raw.expires === 'number' && raw.expires > 0) cookie.expires = raw.expires
+  if (raw.sameSite && raw.sameSite !== 'None') cookie.sameSite = raw.sameSite
+  return cookie
+}
+
+async function saveStorage(file) {
+  const target = path.resolve(file)
+  const cookies = (await send('Network.getAllCookies')).cookies || []
+  const storage = await evalJs(`(() => ({
+    url: location.href,
+    origin: location.origin,
+    localStorage: Object.fromEntries(Object.entries(localStorage)),
+    sessionStorage: Object.fromEntries(Object.entries(sessionStorage)),
+  }))()`)
+  await fsp.mkdir(path.dirname(target), { recursive: true })
+  await fsp.writeFile(target, JSON.stringify({ savedAt: new Date().toISOString(), cookies, ...storage }, null, 2), { mode: 0o600 })
+  return {
+    ok: true,
+    path: target,
+    url: storage.url,
+    cookies: cookies.length,
+    localStorageKeys: Object.keys(storage.localStorage || {}).length,
+    sessionStorageKeys: Object.keys(storage.sessionStorage || {}).length,
+  }
+}
+
+async function loadStorage(file, url = null, timeoutMs = DEFAULT_NAV_TIMEOUT_MS) {
+  const target = path.resolve(file)
+  const state = JSON.parse(await fsp.readFile(target, 'utf8'))
+  const cookies = (state.cookies || []).map(normalizeCookie)
+  if (cookies.length) await send('Network.setCookies', { cookies })
+  const targetUrl = url || state.url
+  if (targetUrl) await navigate(targetUrl, DEFAULT_WAIT_MS, null, timeoutMs)
+  const origin = await evalJs('location.origin')
+  if (!state.origin || origin !== state.origin) {
+    return { ok: false, path: target, url: targetUrl, rebuilt: false, error: `当前页面 origin 与保存时不一致：${origin} != ${state.origin}` }
+  }
+  await evalJs(`(() => {
+    const local = ${JSON.stringify(state.localStorage || {})};
+    const session = ${JSON.stringify(state.sessionStorage || {})};
+    for (const [k, v] of Object.entries(local)) localStorage.setItem(k, v);
+    for (const [k, v] of Object.entries(session)) sessionStorage.setItem(k, v);
+  })()`)
+  await send('Page.reload', { ignoreCache: false })
+  await sleep(DEFAULT_WAIT_MS)
+  return {
+    ok: true,
+    path: target,
+    url: targetUrl,
+    cookies: cookies.length,
+    localStorageKeys: Object.keys(state.localStorage || {}).length,
+    sessionStorageKeys: Object.keys(state.sessionStorage || {}).length,
   }
 }
 
@@ -582,9 +669,18 @@ const registry = [
   },
   {
     name: 'browser_navigate',
-    description: '打开 URL，可等待指定文本出现',
-    inputSchema: { type: 'object', properties: { url: { type: 'string' }, waitMs: { type: 'number' }, readyText: { type: 'string' } }, required: ['url'] },
-    run: (args) => navigate(args.url, args.waitMs ?? DEFAULT_WAIT_MS, args.readyText),
+    description: '打开 URL，可等待指定文本出现；慢页面超时后停止加载并返回 timedOut',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string' },
+        waitMs: { type: 'number', description: '导航后固定等待毫秒，默认 2000' },
+        readyText: { type: 'string' },
+        timeoutMs: { type: 'number', description: '导航超时毫秒，超时后停止加载，默认 30000' },
+      },
+      required: ['url'],
+    },
+    run: (args) => navigate(args.url, args.waitMs ?? DEFAULT_WAIT_MS, args.readyText, args.timeoutMs ?? DEFAULT_NAV_TIMEOUT_MS),
   },
   {
     name: 'browser_click',
@@ -633,13 +729,20 @@ const registry = [
   },
   {
     name: 'browser_eval',
-    description: '在页面执行 JS 并返回结果',
-    inputSchema: { type: 'object', properties: { expression: { type: 'string' } }, required: ['expression'] },
-    run: (args) => evalJs(args.expression),
+    description: '在页面执行 JS 并返回结果；结果过大时截断，返回 preview',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        expression: { type: 'string' },
+        maxChars: { type: 'number', description: '返回文本最大字符数，默认 20000，0 表示不截断' },
+      },
+      required: ['expression'],
+    },
+    run: async (args) => clampEvalResult(await evalJs(args.expression), args.maxChars ?? DEFAULT_EVAL_MAX_CHARS),
   },
   {
     name: 'browser_screenshot',
-    description: '截图保存到本地路径',
+    description: '截图保存到本地路径；需要红框/文字标注时优先用 browser_screenshot_marked',
     inputSchema: { type: 'object', properties: { path: { type: 'string' }, fullPage: { type: 'boolean' } }, required: ['path'] },
     run: (args) => screenshot(args.path, args.fullPage),
   },
@@ -709,6 +812,26 @@ const registry = [
       await evalJs(`${store}.setItem(${JSON.stringify(args.key)}, ${JSON.stringify(args.value)})`)
       return { ok: true, type: args.type, key: args.key }
     },
+  },
+  {
+    name: 'browser_save_storage',
+    description: '把当前页面的 Cookie、localStorage、sessionStorage 保存为 JSON，供下次启动恢复登录态',
+    inputSchema: { type: 'object', properties: { path: { type: 'string', description: '保存文件路径' } }, required: ['path'] },
+    run: (args) => saveStorage(args.path),
+  },
+  {
+    name: 'browser_load_storage',
+    description: '读取 browser_save_storage 的文件，恢复 Cookie 后打开原 URL，并写回 localStorage/sessionStorage',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '保存文件路径' },
+        url: { type: 'string', description: '覆盖保存时的 URL' },
+        timeoutMs: { type: 'number', description: '导航超时毫秒，默认 30000' },
+      },
+      required: ['path'],
+    },
+    run: (args) => loadStorage(args.path, args.url ?? null, args.timeoutMs ?? DEFAULT_NAV_TIMEOUT_MS),
   },
   {
     name: 'browser_target',

@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -19,10 +21,10 @@ const TOOL_NAMES = [
   'db_remove_connection',
 ]
 
-function startServer() {
+function startServer(overrides = {}) {
   const child = spawn(process.execPath, [SERVER], {
     stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, DB_CONNECTIONS: '', DB_CONFIG_FILE: '' },
+    env: { ...process.env, DB_CONNECTIONS: '', DB_CONFIG_FILE: '', ...overrides },
   })
   let buffer = ''
   const waiters = []
@@ -186,6 +188,27 @@ test('connection registry supports add, list and remove', async () => {
     assert.deepEqual(payloadOf(response), [])
   } finally {
     close(server)
+  }
+})
+
+test('db_add_connection persist writes config file', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'db-conf-'))
+  const file = path.join(dir, 'connections.json')
+  const server = startServer({ DB_CONFIG_FILE: file })
+  try {
+    const response = await callTool(server, 'db_add_connection', {
+      name: 'saved', host: '127.0.0.1', port: 3306, database: 'app', user: 'u', persist: true,
+    })
+    const payload = payloadOf(response)
+    assert.equal(payload.ok, true)
+    assert.equal(payload.scope, 'file')
+    assert.equal(payload.path, file)
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+    assert.equal(saved.saved.host, '127.0.0.1')
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+  } finally {
+    close(server)
+    fs.rmSync(dir, { recursive: true, force: true })
   }
 })
 

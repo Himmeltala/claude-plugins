@@ -9,6 +9,7 @@ from word.markdown import word_markdown
 from word.template import word_fill_table
 from word.template import word_fill_placeholders
 from word.edit import word_edit
+from word.insert_image import word_insert_image
 from word.extract import word_extract_markdown
 
 
@@ -192,6 +193,35 @@ TOOLS = {
             },
         },
         "handler": word_edit,
+    },
+    "word_insert_image": {
+        "schema": {
+            "name": "word_insert_image",
+            "description": "向已有 docx 追加图片，可带图注；支持文末追加或插到指定段落后。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "docx 路径"},
+                    "image": {"type": "string", "description": "图片路径"},
+                    "caption": {"type": "string", "description": "图注文字"},
+                    "width_cm": {"type": "number", "default": 14.5, "description": "图片宽度（厘米）"},
+                    "position": {
+                        "type": "string",
+                        "enum": ["end", "after"],
+                        "default": "end",
+                        "description": "end 追加到文末；after 插到 selector 段落后",
+                    },
+                    "selector": {
+                        "oneOf": [{"type": "integer"}, {"type": "string"}],
+                        "description": "position=after 时的段落序号（从 0 开始）或完整文本",
+                    },
+                    "output": {"type": "string"},
+                    "backup": {"type": "boolean", "default": True},
+                },
+                "required": ["path", "image"],
+            },
+        },
+        "handler": word_insert_image,
     },
     "word_extract_markdown": {
         "schema": {

@@ -59,7 +59,7 @@ EXPECTED_TOOLS = {
     "word_fill_table", "excel_inspect", "excel_read", "excel_create",
     "excel_write_rows", "excel_write_range",
     "excel_edit", "word_edit", "excel_export_csv", "excel_import_csv",
-    "word_extract_markdown", "excel_format", "excel_profile",
+    "word_extract_markdown", "word_insert_image", "excel_format", "excel_profile",
 }
 
 

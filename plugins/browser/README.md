@@ -17,7 +17,11 @@
 
 ## 工具
 
-`browser_launch`、`browser_navigate`、`browser_click`、`browser_type`、`browser_select`、`browser_next_page`、`browser_wait_for`、`browser_text`、`browser_eval`、`browser_screenshot`、`browser_screenshot_marked`、`browser_scroll`、`browser_upload`、`browser_set_storage`、`browser_target`、`browser_close`
+`browser_launch`、`browser_navigate`、`browser_click`、`browser_type`、`browser_select`、`browser_next_page`、`browser_wait_for`、`browser_text`、`browser_eval`、`browser_screenshot`、`browser_screenshot_marked`、`browser_scroll`、`browser_upload`、`browser_set_storage`、`browser_save_storage`、`browser_load_storage`、`browser_target`、`browser_close`
+
+- `browser_navigate` 支持 `timeoutMs`，慢页面超时后停止加载并返回 `timedOut: true`
+- `browser_eval` 结果超过 20000 字符时返回 `preview`，`maxChars: 0` 可关闭截断
+- `browser_save_storage` / `browser_load_storage` 保存与恢复 Cookie、localStorage、sessionStorage，跨启动复用登录态
 
 ### 截图标注
 
