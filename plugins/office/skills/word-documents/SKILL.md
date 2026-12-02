@@ -27,8 +27,12 @@ description: 用 MCP 生成或修改 Word 文档：检查结构、整篇生成�
 | 已有 Markdown | `word_markdown` |
 | 模板换文字 | `word_fill_placeholders` |
 | 模板换表格数据 | `word_fill_table` |
+| 改已有文档的文字或段落 | `word_edit` |
+| 把已有文档抽成 Markdown | `word_extract_markdown` |
 
 流程：先 `word_inspect` 看模板；按任务选写入工具；写完再 `word_inspect` 读回验证。
+
+`word_edit` 的替换按字面写入，正则模式也不展开反向引用；`selector` 为正文段落序号（从 0 开始）或完整文本。
 
 常用块类型见 `word_create`：`cover`、`heading`、`paragraph`、`list`、`table`、`code`、`image`、`page_break`、`toc`。标题不自动编号，需要编号时写进文本。
 

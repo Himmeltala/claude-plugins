@@ -27,8 +27,15 @@ description: 用 MCP 处理 Excel 工作簿：检查结构、读取样本、新�
 | 新建工作簿 | `excel_create` |
 | 按模板写数据行 | `excel_write_rows` |
 | 局部回填、单格修改 | `excel_write_range` |
+| 增删改复制 sheet、插删行列 | `excel_edit` |
+| 导出 CSV 或 TSV | `excel_export_csv` |
+| 导入 CSV 或 TSV | `excel_import_csv` |
+| 设置字体、边框、列宽等格式 | `excel_format` |
+| 统计空值、类型与重复 | `excel_profile` |
 
 流程：`excel_inspect` 确认表头行与原型行；`excel_write_rows` 写入；再用 `excel_inspect` 与 `excel_read` 读回验证。
+
+`excel_edit` 不能自动调整的合并区域与公式会写入 `warnings`，要原样报告。`excel_import_csv` 默认按文本写入，保留前导零。
 
 ## 数据规则
 

@@ -30,11 +30,18 @@ claude plugin install office@himmeltala-claude-plugins
 | `word_markdown` | Markdown 转 docx |
 | `word_fill_placeholders` | 替换正文、表格、页眉页脚中的占位符 |
 | `word_fill_table` | 按序号或表头定位表格，替换或追加数据行 |
+| `word_edit` | 编辑已有文档：替换文字、插入或删除段落、删除表格 |
+| `word_extract_markdown` | 按文档顺序把正文抽取为 Markdown 文件 |
 | `excel_inspect` | 查看 xlsx 结构：sheet、维度、合并、列宽、样例行 |
 | `excel_read` | 按区域或表头读取数据，默认 5 行 |
 | `excel_create` | 新建工作簿，含表头样式、列宽、冻结、筛选、合并 |
 | `excel_write_rows` | 按模板表头写数据行，保留原型样式与行高 |
 | `excel_write_range` | 从锚点写二维数组，只写值 |
+| `excel_edit` | 编辑已有工作簿：增删改复制 sheet、插入或删除行列 |
+| `excel_export_csv` | 把 sheet 全量导出为 CSV 或 TSV |
+| `excel_import_csv` | 把 CSV 或 TSV 导入为新的 sheet，默认按文本保留前导零 |
+| `excel_format` | 给区域写字体、填充、数字格式、对齐、边框、列宽与行高 |
+| `excel_profile` | 统计行列数、空值、类型、distinct 与整行重复，只回计数 |
 
 ## Skills
 

@@ -10,6 +10,8 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
+from docx.table import Table
+from docx.text.paragraph import Paragraph
 
 import common
 
@@ -853,6 +855,233 @@ def word_fill_placeholders(args: dict) -> dict:
     }
 
 
+_EDIT_OPERATIONS = {"replace", "insert_paragraph", "delete_paragraph", "delete_table"}
+_EDIT_SCOPES = {"all", "body", "tables", "headers_footers"}
+
+
+def _scope_paragraphs(doc, scope: str):
+    if scope == "body":
+        return list(doc.paragraphs)
+    if scope == "tables":
+        result = []
+        for table in doc.tables:
+            result.extend(_iter_table_paragraphs(table))
+        return result
+    if scope == "headers_footers":
+        result = []
+        for section in doc.sections:
+            for container in (section.header, section.footer):
+                result.extend(container.paragraphs)
+                for table in container.tables:
+                    result.extend(_iter_table_paragraphs(table))
+        return result
+    if scope == "all":
+        return list(_iter_all_paragraphs(doc))
+    raise common.ToolError("scope 只能是 all、body、tables 或 headers_footers")
+
+
+def _replace_paragraph_text(paragraph, regex, replacement: str) -> int:
+    runs = paragraph.runs
+    if not runs:
+        return 0
+    texts = [run.text for run in runs]
+    full = "".join(texts)
+    matches = list(regex.finditer(full))
+    if not matches:
+        return 0
+    if any(match.start() == match.end() for match in matches):
+        raise common.ToolError("find 不能匹配空字符串，请改写正则")
+
+    new_texts = list(texts)
+    offsets = []
+    position = 0
+    for text in texts:
+        offsets.append((position, position + len(text)))
+        position += len(text)
+
+    for match in reversed(matches):
+        start, end = match.start(), match.end()
+        first = next(i for i, (_, right) in enumerate(offsets) if right > start)
+        for index, (left, right) in enumerate(offsets):
+            if right <= start or left >= end:
+                continue
+            local_start = max(start, left) - left
+            local_end = min(end, right) - left
+            if index == first:
+                new_texts[index] = (
+                    new_texts[index][:local_start]
+                    + replacement
+                    + new_texts[index][local_end:]
+                )
+            else:
+                new_texts[index] = new_texts[index][:local_start] + new_texts[index][local_end:]
+
+    for run, text in zip(runs, new_texts):
+        if run.text != text:
+            run.text = text
+    return len(matches)
+
+
+def _find_body_paragraph(doc, selector):
+    paragraphs = doc.paragraphs
+    if isinstance(selector, int) and not isinstance(selector, bool):
+        if selector < 0 or selector >= len(paragraphs):
+            raise common.ToolError(
+                f"段落序号超出范围：{selector}，共 {len(paragraphs)} 段"
+            )
+        return paragraphs[selector]
+    if isinstance(selector, str):
+        for paragraph in paragraphs:
+            if paragraph.text == selector:
+                return paragraph
+        raise common.ToolError(f"找不到文本完全匹配的段落：{selector}")
+    raise common.ToolError("selector 必须是段落序号或完整文本")
+
+
+def word_edit(args: dict) -> dict:
+    path = common.expand_path(common.require_str(args, "path"))
+    operation = common.require_str(args, "operation")
+    if operation not in _EDIT_OPERATIONS:
+        raise common.ToolError("不支持的 operation：" + operation)
+    backup = common.opt_bool(args, "backup", True)
+    output_value = common.opt_str(args, "output")
+    output = common.expand_path(output_value) if output_value else path
+
+    doc = _open(path)
+    try:
+        if operation == "replace":
+            find = common.require_str(args, "find")
+            replacement = args.get("replace")
+            if not isinstance(replacement, str):
+                raise common.ToolError("参数 replace 必须是字符串")
+            use_regex = common.opt_bool(args, "regex", False)
+            case_sensitive = common.opt_bool(args, "case_sensitive", True)
+            scope = common.opt_str(args, "scope", "all")
+            if scope not in _EDIT_SCOPES:
+                raise common.ToolError("scope 只能是 all、body、tables 或 headers_footers")
+            flags = 0 if case_sensitive else re.IGNORECASE
+            try:
+                regex = re.compile(find if use_regex else re.escape(find), flags)
+            except re.error as exc:
+                raise common.ToolError(f"正则表达式不正确：{exc}") from exc
+            changed = 0
+            for paragraph in _scope_paragraphs(doc, scope):
+                changed += _replace_paragraph_text(paragraph, regex, replacement)
+        elif operation == "insert_paragraph":
+            selector = args.get("selector")
+            text = common.require_str(args, "text")
+            position = common.opt_str(args, "position", "after")
+            if position not in ("before", "after"):
+                raise common.ToolError("position 只能是 before 或 after")
+            style = common.opt_str(args, "style")
+            if style is not None and style not in [item.name for item in doc.styles]:
+                raise common.ToolError(f"样式不存在：{style}")
+            target = _find_body_paragraph(doc, selector)
+            created = target.insert_paragraph_before(text, style=style)
+            if position == "after":
+                target._p.addnext(created._p)
+            changed = 1
+        elif operation == "delete_paragraph":
+            target = _find_body_paragraph(doc, args.get("selector"))
+            parent = target._p.getparent()
+            parent.remove(target._p)
+            changed = 1
+        else:
+            _, table = _find_table(doc, args.get("table"))
+            parent = table._tbl.getparent()
+            parent.remove(table._tbl)
+            changed = 1
+
+        common.atomic_save(output, backup, lambda temp: doc.save(str(temp)))
+        return {
+            "path": str(path),
+            "output": str(output),
+            "operation": operation,
+            "changed": changed,
+            "warnings": [],
+        }
+    finally:
+        doc = None
+
+
+def _iter_body_blocks(doc):
+    for child in doc.element.body.iterchildren():
+        if child.tag == qn("w:p"):
+            yield Paragraph(child, doc)
+        elif child.tag == qn("w:tbl"):
+            yield Table(child, doc)
+
+
+def _table_to_markdown(table) -> str:
+    rows = []
+    for row in table.rows:
+        cells = []
+        for cell in _unique_cells(row):
+            text = cell.text.replace("\n", " ").replace("|", "\\|").strip()
+            cells.append(text)
+        rows.append(cells)
+    if not rows:
+        return ""
+    width = len(rows[0])
+    if not width:
+        return ""
+    lines = [
+        "| " + " | ".join(rows[0]) + " |",
+        "| " + " | ".join(["---"] * width) + " |",
+    ]
+    for row in rows[1:]:
+        padded = row + [""] * (width - len(row))
+        lines.append("| " + " | ".join(padded[:width]) + " |")
+    return "\n".join(lines)
+
+
+def word_extract_markdown(args: dict) -> dict:
+    path = common.expand_path(common.require_str(args, "path"))
+    output = common.expand_path(common.require_str(args, "output"))
+    include_tables = common.opt_bool(args, "include_tables", True)
+    backup = common.opt_bool(args, "backup", True)
+
+    doc = _open(path)
+    blocks = []
+    paragraphs = 0
+    headings = 0
+    tables = 0
+    for block in _iter_body_blocks(doc):
+        if isinstance(block, Table):
+            tables += 1
+            if include_tables:
+                blocks.append(_table_to_markdown(block))
+            continue
+        paragraphs += 1
+        text = block.text.strip()
+        style = block.style.name if block.style is not None else ""
+        if style.startswith("Heading ") and style[8:].isdigit():
+            level = int(style[8:])
+            headings += 1
+            blocks.append("#" * level + " " + text)
+        elif style == "List Bullet":
+            blocks.append("- " + text)
+        elif style == "List Number":
+            blocks.append("1. " + text)
+        else:
+            blocks.append(text)
+
+    content = "\n\n".join(item for item in blocks if item != "") + "\n"
+
+    def writer(temp):
+        with open(temp, "w", encoding="utf-8") as stream:
+            stream.write(content)
+
+    common.atomic_save(output, backup, writer)
+    return {
+        "path": str(path),
+        "output": str(output),
+        "paragraphs": paragraphs,
+        "headings": headings,
+        "tables": tables,
+    }
+
+
 TOOLS = {
     "word_inspect": {
         "schema": {
@@ -984,5 +1213,72 @@ TOOLS = {
             },
         },
         "handler": word_fill_table,
+    },
+    "word_edit": {
+        "schema": {
+            "name": "word_edit",
+            "description": "编辑已有 docx：替换正文或表格文字、按序号或文本插入删除段落、删除整张表格。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "operation": {
+                        "type": "string",
+                        "enum": [
+                            "replace", "insert_paragraph",
+                            "delete_paragraph", "delete_table",
+                        ],
+                    },
+                    "find": {"type": "string", "description": "replace 要查找的文本"},
+                    "replace": {"type": "string", "description": "replace 的替换文本，按字面写入"},
+                    "regex": {"type": "boolean", "default": False},
+                    "case_sensitive": {"type": "boolean", "default": True},
+                    "scope": {
+                        "type": "string",
+                        "enum": ["all", "body", "tables", "headers_footers"],
+                        "default": "all",
+                    },
+                    "selector": {
+                        "oneOf": [{"type": "integer"}, {"type": "string"}],
+                        "description": "正文段落序号（从 0 开始）或完整文本",
+                    },
+                    "position": {
+                        "type": "string",
+                        "enum": ["before", "after"],
+                        "default": "after",
+                    },
+                    "text": {"type": "string"},
+                    "style": {"type": "string"},
+                    "table": {
+                        "oneOf": [
+                            {"type": "integer"},
+                            {"type": "array", "items": {"type": "string"}},
+                        ],
+                        "description": "表格序号或表头文字数组",
+                    },
+                    "output": {"type": "string"},
+                    "backup": {"type": "boolean", "default": True},
+                },
+                "required": ["path", "operation"],
+            },
+        },
+        "handler": word_edit,
+    },
+    "word_extract_markdown": {
+        "schema": {
+            "name": "word_extract_markdown",
+            "description": "把 docx 正文按文档顺序抽取为 Markdown 文件：标题、段落、列表与表格。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "output": {"type": "string", "description": "Markdown 输出路径"},
+                    "include_tables": {"type": "boolean", "default": True},
+                    "backup": {"type": "boolean", "default": True},
+                },
+                "required": ["path", "output"],
+            },
+        },
+        "handler": word_extract_markdown,
     },
 }

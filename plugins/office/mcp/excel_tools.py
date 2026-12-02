@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import csv
+import io
 import re
 import zipfile
 from copy import copy
@@ -664,6 +666,563 @@ def excel_write_range(args: dict) -> dict:
         workbook.close()
 
 
+_SHEET_OPERATIONS = {
+    "add_sheet", "rename_sheet", "delete_sheet", "copy_sheet",
+    "insert_rows", "delete_rows", "insert_columns", "delete_columns",
+}
+
+
+def _require_positive_int(args: dict, key: str, default=None) -> int:
+    value = args.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise common.ToolError(f"参数 {key} 必须是从 1 开始的整数")
+    return value
+
+
+def _column_index(at) -> int:
+    if isinstance(at, bool):
+        raise common.ToolError("参数 at 必须是列字母或从 1 开始的整数")
+    if isinstance(at, int):
+        if at < 1:
+            raise common.ToolError("列号必须从 1 开始")
+        return at
+    if isinstance(at, str) and at:
+        try:
+            return column_index_from_string(at.strip().upper())
+        except ValueError as exc:
+            raise common.ToolError(f"列字母不正确：{at}") from exc
+    raise common.ToolError("参数 at 必须是列字母或从 1 开始的整数")
+
+
+def _structure_warnings(worksheet) -> list:
+    warnings = []
+    merged = len(worksheet.merged_cells.ranges)
+    if merged:
+        warnings.append(
+            f"存在 {merged} 个合并区域，openpyxl 不会随行列插入或删除调整，请人工核对"
+        )
+    formulas = 0
+    for row in worksheet.iter_rows(values_only=True):
+        for value in row:
+            if isinstance(value, str) and value.startswith("="):
+                formulas += 1
+    if formulas:
+        warnings.append(f"存在 {formulas} 个公式，openpyxl 不会重写引用")
+    tables = len(worksheet.tables)
+    if tables:
+        warnings.append(f"存在 {tables} 个表格对象，行列调整后数据范围可能失效")
+    conditional = len(worksheet.conditional_formatting)
+    if conditional:
+        warnings.append(f"存在 {conditional} 条条件格式，引用区域不会自动调整")
+    return warnings
+
+
+def excel_edit(args: dict) -> dict:
+    path = common.expand_path(common.require_str(args, "path"))
+    _ensure_xlsx(path)
+    operation = common.require_str(args, "operation")
+    if operation not in _SHEET_OPERATIONS:
+        raise common.ToolError("不支持的 operation：" + operation)
+    force_loss = common.opt_bool(args, "force_loss", False)
+    backup = common.opt_bool(args, "backup", True)
+    output_value = common.opt_str(args, "output")
+    output = common.expand_path(output_value) if output_value else path
+
+    warnings = check_lossy(path, force_loss)
+    workbook = _open(path)
+    try:
+        if operation in ("add_sheet", "rename_sheet", "delete_sheet", "copy_sheet"):
+            if operation == "add_sheet":
+                name = common.require_str(args, "name")
+                if name in workbook.sheetnames:
+                    raise common.ToolError(f"sheet 名称重复：{name}")
+                index = args.get("index")
+                if index is None:
+                    index = len(workbook.sheetnames)
+                if isinstance(index, bool) or not isinstance(index, int):
+                    raise common.ToolError("参数 index 必须是整数")
+                if index < 0 or index > len(workbook.sheetnames):
+                    raise common.ToolError("index 超出范围")
+                worksheet = workbook.create_sheet(title=name, index=index)
+                sheet_name = worksheet.title
+            elif operation == "rename_sheet":
+                worksheet = _resolve_sheet(workbook, args.get("sheet"))
+                sheet_name = worksheet.title
+                new_name = common.require_str(args, "new_name")
+                if new_name != sheet_name and new_name in workbook.sheetnames:
+                    raise common.ToolError(f"sheet 名称重复：{new_name}")
+                worksheet.title = new_name
+                sheet_name = new_name
+            elif operation == "copy_sheet":
+                worksheet = _resolve_sheet(workbook, args.get("sheet"))
+                new_name = common.require_str(args, "new_name")
+                if new_name in workbook.sheetnames:
+                    raise common.ToolError(f"sheet 名称重复：{new_name}")
+                copied = workbook.copy_worksheet(worksheet)
+                copied.title = new_name
+                sheet_name = new_name
+            else:
+                worksheet = _resolve_sheet(workbook, args.get("sheet"))
+                sheet_name = worksheet.title
+                if len(workbook.sheetnames) <= 1:
+                    raise common.ToolError("不能删除最后一个 sheet")
+                workbook.remove(worksheet)
+            affected = 1
+        else:
+            worksheet = _resolve_sheet(workbook, args.get("sheet"))
+            sheet_name = worksheet.title
+            count = _require_positive_int(args, "count", 1)
+            if operation in ("insert_rows", "delete_rows"):
+                at = _require_positive_int(args, "at")
+                if operation == "insert_rows":
+                    if at > worksheet.max_row + 1:
+                        raise common.ToolError(f"行号超出范围：{at}")
+                    worksheet.insert_rows(at, count)
+                else:
+                    if at + count - 1 > worksheet.max_row:
+                        raise common.ToolError(f"删除行超出范围：{at} 起 {count} 行")
+                    worksheet.delete_rows(at, count)
+            else:
+                at = _column_index(args.get("at"))
+                if operation == "insert_columns":
+                    if at > worksheet.max_column + 1:
+                        raise common.ToolError(f"列号超出范围：{at}")
+                    worksheet.insert_cols(at, count)
+                else:
+                    if at + count - 1 > worksheet.max_column:
+                        raise common.ToolError(f"删除列超出范围：{at} 起 {count} 列")
+                    worksheet.delete_cols(at, count)
+            affected = count
+            warnings.extend(_structure_warnings(worksheet))
+
+        common.atomic_save(output, backup, lambda temp: workbook.save(str(temp)))
+        return {
+            "path": str(path),
+            "output": str(output),
+            "operation": operation,
+            "sheet": sheet_name,
+            "affected": affected,
+            "warnings": warnings,
+        }
+    finally:
+        workbook.close()
+
+
+def _csv_value(value):
+    if value is None:
+        return ""
+    if isinstance(value, (datetime, date, time)):
+        return value.isoformat()
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    return value
+
+
+def _require_encoding(args: dict, default: str) -> str:
+    encoding = common.opt_str(args, "encoding", default)
+    try:
+        "".encode(encoding)
+    except LookupError as exc:
+        raise common.ToolError(f"不支持的编码：{encoding}") from exc
+    return encoding
+
+
+def _require_delimiter(args: dict) -> str:
+    delimiter = common.opt_str(args, "delimiter", ",")
+    if len(delimiter) != 1:
+        raise common.ToolError("delimiter 必须是单个字符")
+    return delimiter
+
+
+def excel_export_csv(args: dict) -> dict:
+    path = common.expand_path(common.require_str(args, "path"))
+    _ensure_xlsx(path)
+    output = common.expand_path(common.require_str(args, "output"))
+    selector = args.get("sheet")
+    encoding = _require_encoding(args, "utf-8-sig")
+    delimiter = _require_delimiter(args)
+    data_only = common.opt_bool(args, "data_only", False)
+    backup = common.opt_bool(args, "backup", True)
+
+    workbook = _open(path, data_only=data_only)
+    try:
+        worksheet = _resolve_sheet(workbook, selector)
+        warnings = []
+        formulas = 0
+        for row in worksheet.iter_rows(values_only=True):
+            for value in row:
+                if isinstance(value, str) and value.startswith("="):
+                    formulas += 1
+        if formulas:
+            if data_only:
+                warnings.append(
+                    f"存在 {formulas} 个公式，CSV 取缓存值，未计算过的单元格可能为空"
+                )
+            else:
+                warnings.append(f"存在 {formulas} 个公式，CSV 按公式文本导出")
+
+        def writer(temp):
+            with open(temp, "w", newline="", encoding=encoding) as stream:
+                csv_writer = csv.writer(stream, delimiter=delimiter)
+                for values in worksheet.iter_rows(
+                    min_row=1,
+                    max_row=worksheet.max_row,
+                    min_col=1,
+                    max_col=worksheet.max_column,
+                    values_only=True,
+                ):
+                    csv_writer.writerow([_csv_value(value) for value in values])
+
+        common.atomic_save(output, backup, writer)
+        return {
+            "path": str(path),
+            "output": str(output),
+            "sheet": worksheet.title,
+            "rows_written": worksheet.max_row,
+            "columns": worksheet.max_column,
+            "warnings": warnings,
+        }
+    finally:
+        workbook.close()
+
+
+def _infer_csv_value(value: str):
+    if re.fullmatch(r"-?\d+", value):
+        return int(value)
+    if re.fullmatch(r"-?\d+\.\d+", value):
+        return float(value)
+    return value
+
+
+def excel_import_csv(args: dict) -> dict:
+    input_path = common.expand_path(common.require_str(args, "input"))
+    output = common.expand_path(common.require_str(args, "output"))
+    _ensure_xlsx(output)
+    if not input_path.is_file():
+        raise common.ToolError(f"文件不存在：{input_path}")
+    sheet_name = common.opt_str(args, "sheet") or input_path.stem
+    encoding = _require_encoding(args, "utf-8-sig")
+    delimiter = _require_delimiter(args)
+    as_text = common.opt_bool(args, "as_text", True)
+    backup = common.opt_bool(args, "backup", True)
+    force_loss = common.opt_bool(args, "force_loss", False)
+
+    raw = input_path.read_bytes()
+    candidates = [encoding]
+    if encoding.lower() not in ("gb18030", "gbk"):
+        candidates.append("gb18030")
+    decoded = None
+    used_encoding = None
+    for candidate in candidates:
+        try:
+            decoded = raw.decode(candidate)
+        except UnicodeDecodeError:
+            continue
+        used_encoding = candidate
+        break
+    if decoded is None:
+        raise common.ToolError(
+            "无法解码 CSV，请显式指定 encoding：" + "、".join(candidates)
+        )
+
+    rows = list(csv.reader(io.StringIO(decoded), delimiter=delimiter))
+    if not rows or not any(any(cell for cell in row) for row in rows):
+        raise common.ToolError("CSV 为空")
+    columns = max(len(row) for row in rows)
+
+    warnings = []
+    if output.exists():
+        warnings = check_lossy(output, force_loss)
+        workbook = _open(output)
+        if sheet_name in workbook.sheetnames:
+            workbook.close()
+            raise common.ToolError(f"sheet 名称重复：{sheet_name}")
+        try:
+            worksheet = workbook.create_sheet(title=sheet_name)
+        except ValueError as exc:
+            workbook.close()
+            raise common.ToolError(f"sheet 名称不合法：{sheet_name}") from exc
+    else:
+        workbook = Workbook()
+        worksheet = workbook.active
+        try:
+            worksheet.title = sheet_name
+        except ValueError as exc:
+            workbook.close()
+            raise common.ToolError(f"sheet 名称不合法：{sheet_name}") from exc
+
+    try:
+        for row_index, row in enumerate(rows, start=1):
+            for column_index in range(1, columns + 1):
+                value = row[column_index - 1] if column_index - 1 < len(row) else ""
+                cell = worksheet.cell(row_index, column_index)
+                cell.value = value if as_text else _infer_csv_value(value)
+                if as_text:
+                    cell.number_format = "@"
+        common.atomic_save(output, backup, lambda temp: workbook.save(str(temp)))
+        return {
+            "input": str(input_path),
+            "output": str(output),
+            "sheet": worksheet.title,
+            "rows_written": len(rows),
+            "columns": columns,
+            "encoding": used_encoding,
+            "warnings": warnings,
+        }
+    finally:
+        workbook.close()
+
+
+_STYLE_KEYS = (
+    "font_name", "font_size", "bold", "italic", "color", "fill",
+    "number_format", "horizontal", "vertical", "wrap_text", "border",
+    "column_width", "row_height",
+)
+
+
+def _hex_color(value, key: str) -> str:
+    if not isinstance(value, str) or not re.fullmatch(
+        r"[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?", value.strip()
+    ):
+        raise common.ToolError(f"参数 {key} 必须是 6 位或 8 位十六进制颜色")
+    value = value.strip().upper()
+    return value if len(value) == 8 else "FF" + value
+
+
+def _positive_number(args: dict, key: str) -> float:
+    value = args.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        raise common.ToolError(f"参数 {key} 必须是正数")
+    return float(value)
+
+
+def _choice(args: dict, key: str, allowed: tuple) -> str:
+    value = common.opt_str(args, key)
+    if value not in allowed:
+        raise common.ToolError(
+            f"参数 {key} 只能是：" + "、".join(allowed)
+        )
+    return value
+
+
+def excel_format(args: dict) -> dict:
+    path = common.expand_path(common.require_str(args, "path"))
+    _ensure_xlsx(path)
+    selector = args.get("sheet")
+    range_ref = common.require_str(args, "range")
+    min_col, min_row, max_col, max_row = _parse_range(range_ref)
+    provided = [key for key in _STYLE_KEYS if args.get(key) is not None]
+    if not provided:
+        raise common.ToolError("至少需要一个样式参数：" + "、".join(_STYLE_KEYS))
+    force_loss = common.opt_bool(args, "force_loss", False)
+    backup = common.opt_bool(args, "backup", True)
+    output_value = common.opt_str(args, "output")
+    output = common.expand_path(output_value) if output_value else path
+
+    horizontal = _choice(args, "horizontal", ("left", "center", "right")) \
+        if args.get("horizontal") is not None else None
+    vertical = _choice(args, "vertical", ("top", "center", "bottom")) \
+        if args.get("vertical") is not None else None
+    border_style = _choice(
+        args, "border", ("thin", "medium", "thick", "double", "dashed", "dotted")
+    ) if args.get("border") is not None else None
+    color = _hex_color(args["color"], "color") if args.get("color") is not None else None
+    fill = _hex_color(args["fill"], "fill") if args.get("fill") is not None else None
+    font_name = common.opt_str(args, "font_name")
+    font_size = _positive_number(args, "font_size") if args.get("font_size") is not None else None
+    column_width = _positive_number(args, "column_width") if args.get("column_width") is not None else None
+    row_height = _positive_number(args, "row_height") if args.get("row_height") is not None else None
+    number_format = common.opt_str(args, "number_format")
+    bold = common.opt_bool(args, "bold", False) if "bold" in args else None
+    italic = common.opt_bool(args, "italic", False) if "italic" in args else None
+    wrap_text = common.opt_bool(args, "wrap_text", False) if "wrap_text" in args else None
+    font_changed = any(
+        value is not None
+        for value in (font_name, font_size, bold, italic, color)
+    )
+
+    warnings = check_lossy(path, force_loss)
+    workbook = _open(path)
+    try:
+        worksheet = _resolve_sheet(workbook, selector)
+        for row in worksheet.iter_rows(
+            min_row=min_row, max_row=max_row,
+            min_col=min_col, max_col=max_col,
+        ):
+            for cell in row:
+                if font_changed:
+                    font = copy(cell.font)
+                    if font_name is not None:
+                        font.name = font_name
+                    if font_size is not None:
+                        font.size = font_size
+                    if bold is not None:
+                        font.bold = bold
+                    if italic is not None:
+                        font.italic = italic
+                    if color is not None:
+                        font.color = color
+                    cell.font = font
+                if fill is not None:
+                    cell.fill = PatternFill("solid", fgColor=fill)
+                if number_format is not None:
+                    cell.number_format = number_format
+                if horizontal is not None or vertical is not None or wrap_text is not None:
+                    alignment = copy(cell.alignment)
+                    if horizontal is not None:
+                        alignment.horizontal = horizontal
+                    if vertical is not None:
+                        alignment.vertical = vertical
+                    if wrap_text is not None:
+                        alignment.wrap_text = wrap_text
+                    cell.alignment = alignment
+                if border_style is not None:
+                    side = Side(style=border_style)
+                    cell.border = Border(
+                        left=side, right=side, top=side, bottom=side
+                    )
+
+        if column_width is not None:
+            for index in range(min_col, max_col + 1):
+                worksheet.column_dimensions[get_column_letter(index)].width = column_width
+        if row_height is not None:
+            for index in range(min_row, max_row + 1):
+                worksheet.row_dimensions[index].height = row_height
+
+        common.atomic_save(output, backup, lambda temp: workbook.save(str(temp)))
+        return {
+            "path": str(path),
+            "output": str(output),
+            "sheet": worksheet.title,
+            "cells": (max_row - min_row + 1) * (max_col - min_col + 1),
+            "rows": max_row - min_row + 1,
+            "columns": max_col - min_col + 1,
+            "warnings": warnings,
+        }
+    finally:
+        workbook.close()
+
+
+def _profile_type(value) -> str:
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, datetime):
+        return "datetime"
+    if isinstance(value, date):
+        return "date"
+    if isinstance(value, time):
+        return "time"
+    if isinstance(value, str):
+        return "str"
+    if isinstance(value, int):
+        return "int"
+    if isinstance(value, float):
+        return "float"
+    return "other"
+
+
+def _is_empty(value) -> bool:
+    return value is None or (isinstance(value, str) and value.strip() == "")
+
+
+def excel_profile(args: dict) -> dict:
+    path = common.expand_path(common.require_str(args, "path"))
+    _ensure_xlsx(path)
+    if "sheet" not in args:
+        raise common.ToolError("缺少参数 sheet")
+    selector = args.get("sheet")
+    range_ref = common.opt_str(args, "range")
+    has_header = common.opt_bool(args, "has_header", True)
+    header_row = common.opt_int(args, "header_row", 1)
+
+    workbook = _open(path, data_only=True)
+    try:
+        worksheet = _resolve_sheet(workbook, selector)
+        if range_ref:
+            min_col, min_row, max_col, max_row = _parse_range(range_ref)
+        else:
+            min_col, max_col = 1, worksheet.max_column
+            min_row, max_row = 1, worksheet.max_row
+
+        if has_header:
+            if header_row < min_row or header_row > max_row:
+                raise common.ToolError("header_row 不在统计范围内")
+            header_values = next(worksheet.iter_rows(
+                min_row=header_row,
+                max_row=header_row,
+                min_col=min_col,
+                max_col=max_col,
+                values_only=True,
+            ), ())
+            names = []
+            seen = set()
+            for index, value in enumerate(header_values):
+                if _is_empty(value):
+                    name = get_column_letter(min_col + index)
+                else:
+                    name = str(value).strip()
+                if name in seen:
+                    raise common.ToolError(f"表头重复：{name}")
+                seen.add(name)
+                names.append(name)
+            data_start = header_row + 1
+        else:
+            names = [
+                get_column_letter(index)
+                for index in range(min_col, max_col + 1)
+            ]
+            data_start = min_row
+
+        column_stats = [
+            {"name": name, "empty": 0, "types": {}, "distinct": 0}
+            for name in names
+        ]
+        distinct_sets = [set() for _ in names]
+        seen_rows = set()
+        duplicate_rows = 0
+        rows = 0
+        for values in worksheet.iter_rows(
+            min_row=data_start,
+            max_row=max_row,
+            min_col=min_col,
+            max_col=max_col,
+            values_only=True,
+        ):
+            rows += 1
+            for index, value in enumerate(values):
+                if _is_empty(value):
+                    column_stats[index]["empty"] += 1
+                    continue
+                kind = _profile_type(value)
+                column_stats[index]["types"][kind] = (
+                    column_stats[index]["types"].get(kind, 0) + 1
+                )
+                distinct_sets[index].add(_cell_value(value))
+            key = tuple(_cell_value(value) for value in values)
+            if key in seen_rows:
+                duplicate_rows += 1
+            else:
+                seen_rows.add(key)
+
+        for index, item in enumerate(column_stats):
+            item["distinct"] = len(distinct_sets[index])
+
+        return {
+            "path": str(path),
+            "sheet": worksheet.title,
+            "range": (
+                f"{get_column_letter(min_col)}{min_row}:"
+                f"{get_column_letter(max_col)}{max_row}"
+            ),
+            "rows": rows,
+            "columns": len(names),
+            "column_stats": column_stats,
+            "duplicate_rows": duplicate_rows,
+        }
+    finally:
+        workbook.close()
+
+
 TOOLS = {
     "excel_inspect": {
         "schema": {
@@ -787,5 +1346,148 @@ TOOLS = {
             },
         },
         "handler": excel_write_range,
+    },
+    "excel_edit": {
+        "schema": {
+            "name": "excel_edit",
+            "description": "编辑已有 xlsx 的结构：增删改复制 sheet、插入或删除行列；不能自动调整的合并区域与公式写入 warnings。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "operation": {
+                        "type": "string",
+                        "enum": [
+                            "add_sheet", "rename_sheet", "delete_sheet", "copy_sheet",
+                            "insert_rows", "delete_rows", "insert_columns", "delete_columns",
+                        ],
+                    },
+                    "sheet": {
+                        "oneOf": [{"type": "string"}, {"type": "integer"}],
+                    },
+                    "name": {"type": "string", "description": "add_sheet 的新名称"},
+                    "new_name": {"type": "string", "description": "rename_sheet 或 copy_sheet 的新名称"},
+                    "index": {"type": "integer", "description": "add_sheet 的插入位置，从 0 开始"},
+                    "at": {
+                        "oneOf": [{"type": "string"}, {"type": "integer"}],
+                        "description": "行列操作的位置；行从 1 开始，列可用字母或整数",
+                    },
+                    "count": {"type": "integer", "default": 1},
+                    "output": {"type": "string"},
+                    "backup": {"type": "boolean", "default": True},
+                    "force_loss": {"type": "boolean", "default": False},
+                },
+                "required": ["path", "operation"],
+            },
+        },
+        "handler": excel_edit,
+    },
+    "excel_export_csv": {
+        "schema": {
+            "name": "excel_export_csv",
+            "description": "把 xlsx 的指定 sheet 全量导出为 CSV 或 TSV。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "sheet": {
+                        "oneOf": [{"type": "string"}, {"type": "integer"}],
+                    },
+                    "output": {"type": "string", "description": "CSV 输出路径"},
+                    "encoding": {"type": "string", "default": "utf-8-sig"},
+                    "delimiter": {"type": "string", "default": ","},
+                    "data_only": {"type": "boolean", "default": False},
+                    "backup": {"type": "boolean", "default": True},
+                },
+                "required": ["path", "sheet", "output"],
+            },
+        },
+        "handler": excel_export_csv,
+    },
+    "excel_import_csv": {
+        "schema": {
+            "name": "excel_import_csv",
+            "description": "把 CSV 或 TSV 导入为 xlsx 的新 sheet；默认按文本写入以保留前导零。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "input": {"type": "string", "description": "CSV 路径"},
+                    "output": {"type": "string", "description": "xlsx 路径"},
+                    "sheet": {"type": "string", "description": "目标 sheet 名，默认取文件名"},
+                    "encoding": {"type": "string", "default": "utf-8-sig"},
+                    "delimiter": {"type": "string", "default": ","},
+                    "as_text": {"type": "boolean", "default": True},
+                    "backup": {"type": "boolean", "default": True},
+                    "force_loss": {"type": "boolean", "default": False},
+                },
+                "required": ["input", "output"],
+            },
+        },
+        "handler": excel_import_csv,
+    },
+    "excel_format": {
+        "schema": {
+            "name": "excel_format",
+            "description": "给已有 xlsx 的区域写格式：字体、填充、数字格式、对齐、边框、列宽与行高。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "sheet": {
+                        "oneOf": [{"type": "string"}, {"type": "integer"}],
+                    },
+                    "range": {"type": "string", "description": "如 A1:C10"},
+                    "font_name": {"type": "string"},
+                    "font_size": {"type": "number"},
+                    "bold": {"type": "boolean"},
+                    "italic": {"type": "boolean"},
+                    "color": {"type": "string", "description": "6 位或 8 位十六进制"},
+                    "fill": {"type": "string", "description": "6 位或 8 位十六进制"},
+                    "number_format": {"type": "string"},
+                    "horizontal": {
+                        "type": "string",
+                        "enum": ["left", "center", "right"],
+                    },
+                    "vertical": {
+                        "type": "string",
+                        "enum": ["top", "center", "bottom"],
+                    },
+                    "wrap_text": {"type": "boolean"},
+                    "border": {
+                        "type": "string",
+                        "enum": [
+                            "thin", "medium", "thick", "double", "dashed", "dotted",
+                        ],
+                    },
+                    "column_width": {"type": "number"},
+                    "row_height": {"type": "number"},
+                    "output": {"type": "string"},
+                    "backup": {"type": "boolean", "default": True},
+                    "force_loss": {"type": "boolean", "default": False},
+                },
+                "required": ["path", "sheet", "range"],
+            },
+        },
+        "handler": excel_format,
+    },
+    "excel_profile": {
+        "schema": {
+            "name": "excel_profile",
+            "description": "统计 xlsx 数据：行数、列数、每列空值数、类型计数、distinct 数与整行重复数；只回计数，不回具体值。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "sheet": {
+                        "oneOf": [{"type": "string"}, {"type": "integer"}],
+                    },
+                    "range": {"type": "string", "description": "如 A1:F200"},
+                    "header_row": {"type": "integer", "default": 1},
+                    "has_header": {"type": "boolean", "default": True},
+                },
+                "required": ["path", "sheet"],
+            },
+        },
+        "handler": excel_profile,
     },
 }
