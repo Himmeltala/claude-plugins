@@ -7,6 +7,8 @@ description: 连接 Linux 与 Windows 远程主机：SSH 执行命令、SCP 传�
 
 用 `remote` MCP 的固定工具，不每次现拼 SSH、SCP、smbclient 命令。
 
+工具全名固定为 `mcp__plugin_remote-access_remote__<工具名>`。不要省略 `_remote` 服务器段，写成 `mcp__plugin_remote-access__...` 会报 `No such tool available`。
+
 ## 先看主机表
 
 先调 `remote_hosts`，确认别名、系统、端口、传输方式。没有目标别名时，按下面格式补配置，再重试；不要临时猜账号密码。
