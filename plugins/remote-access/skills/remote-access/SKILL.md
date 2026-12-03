@@ -49,7 +49,8 @@ description: 连接 Linux 与 Windows 远程主机：SSH 执行命令、SCP 传�
 | 等进程结束 | `remote_wait` |
 | 结束远端进程 | `remote_kill` |
 | 看已监听端口 | `remote_ports` |
-| 服务启停与状态 | `remote_service` |
+| 服务启停与状态 | `remote_service`，可加 `wait_port` 等端口就绪 |
+| 浏览器访问远端内网端口 | `remote_tunnel_start`，用完 `remote_tunnel_stop` |
 | Windows 计划任务 | `remote_schtask` |
 | 上传文件 | `remote_upload` |
 | 下载文件 | `remote_download` |
@@ -112,7 +113,8 @@ Windows PowerShell：
 {"alias": "win185", "action": "create", "name": "MyJob", "command": "D:\\app\\run.bat", "trigger": "startup"}
 ```
 
-- `remote_service` 动作：`list`、`status`、`start`、`stop`、`restart`。Linux 走 systemctl，Windows 走 Get-Service/Start-Service。
+- `remote_service` 动作：`list`、`status`、`start`、`stop`、`restart`。Linux 走 systemctl，Windows 走 Get-Service/Start-Service。传 `wait_port` 会等该端口打开。
+- `remote_upload` 传 `backup=true` 时覆盖前在远端备份原文件；结果带 sha256。
 - `remote_schtask` 仅 Windows，动作：`list`、`query`、`create`、`run`、`delete`、`enable`、`disable`。`trigger` 取 `startup`（默认）、`logon`、`once`；`once` 必须给 `start_time`，格式 `yyyy-MM-dd HH:mm`。
 - 启停服务、建删计划任务属于变更操作，先向用户确认。
 

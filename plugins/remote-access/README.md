@@ -62,9 +62,12 @@ command -v ssh scp sshpass smbclient
 | `remote_wait` | 等进程退出，最多 570 秒，可返回日志尾部 |
 | `remote_kill` | 按 pid 结束远端进程，Windows 连子进程一起杀 |
 | `remote_ports` | 列出远端监听端口 |
-| `remote_service` | 服务列表、状态、启停、重启（systemd / Windows 服务） |
+| `remote_service` | 服务列表、状态、启停、重启（systemd / Windows 服务）；`wait_port` 等端口就绪 |
 | `remote_schtask` | Windows 计划任务增删查启停 |
-| `remote_upload` | 上传文件，优先 SCP，Windows 可回退 SMB；默认不覆盖远端，`if_changed` 按 SHA256 跳过相同文件 |
+| `remote_upload` | 上传文件，优先 SCP，Windows 可回退 SMB；默认不覆盖远端，`if_changed` 按 SHA256 跳过相同文件，`backup` 覆盖前备份原文件，结果带 SHA256 |
+| `remote_tunnel_start` | 建立 SSH 本地端口转发，返回隧道 id |
+| `remote_tunnel_list` | 列出存活隧道 |
+| `remote_tunnel_stop` | 关闭隧道 |
 | `remote_download` | 下载文件，默认不覆盖本地 |
 | `remote_list` | 列远端目录 |
 

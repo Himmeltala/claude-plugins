@@ -20,6 +20,7 @@ import policies  # noqa: E402
 import remote_tools  # noqa: E402
 import smb_transport  # noqa: E402
 import ssh_transport  # noqa: E402
+import tunnels  # noqa: E402
 
 SERVER = ROOT / "mcp" / "server.py"
 
@@ -510,6 +511,31 @@ class TestTools(unittest.TestCase):
         self.assertNotIn("skipped", data)
         self.assertEqual(data["remote"], "/opt/a.txt")
 
+    def test_tunnel_start_list_stop(self):
+        host = common.HostConfig.from_entry("l", {
+            "os": "linux", "host": "10.0.0.1", "user": "root", "password": "pw",
+        })
+        process = mock.Mock()
+        process.pid = 4321
+        process.poll.return_value = None
+        with mock.patch.object(tunnels.subprocess, "Popen", return_value=process), \
+                mock.patch.object(tunnels.common, "port_state", side_effect=["closed", "open"]):
+            started = tunnels.start(host, "127.0.0.1", 18080, "127.0.0.1", 80, timeout=2)
+        self.assertTrue(started["running"])
+        self.assertEqual(started["local"], "127.0.0.1:18080")
+        self.assertEqual(len(tunnels.list_tunnels()), 1)
+        stopped = tunnels.stop(started["id"])
+        self.assertTrue(stopped["stopped"])
+        self.assertEqual(tunnels.list_tunnels(), [])
+
+    def test_tunnel_requires_ports(self):
+        with self.assertRaises(common.ToolError):
+            remote_tools.tool_remote_tunnel_start({"alias": "l"})
+
+    def test_tunnel_stop_unknown_id(self):
+        with self.assertRaises(common.ToolError):
+            remote_tools.tool_remote_tunnel_stop({"id": "missing"})
+
     def test_probe_uses_configured_ports(self):
         with mock.patch.object(common, "port_state", side_effect=lambda host, port: "open"):
             data = remote_tools.tool_remote_probe({"host": "10.0.0.9", "ports": [22, 445]})
@@ -544,9 +570,10 @@ class TestProtocol(unittest.TestCase):
         self.assertRegex(init["result"]["serverInfo"]["version"], r"^\d+\.\d+\.\d+$")
         listing = rpc(self.proc, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         names = [item["name"] for item in listing["result"]["tools"]]
-        self.assertEqual(len(names), 13)
+        self.assertEqual(len(names), 16)
         for name in ("remote_exec", "remote_spawn", "remote_tail", "remote_kill", "remote_ports",
-                     "remote_wait", "remote_service", "remote_schtask"):
+                     "remote_wait", "remote_service", "remote_schtask",
+                     "remote_tunnel_start", "remote_tunnel_list", "remote_tunnel_stop"):
             self.assertIn(name, names)
 
     def test_unknown_method(self):

@@ -9,9 +9,12 @@
 from __future__ import annotations
 
 import os
+import shlex
+import time
 from pathlib import Path
 
 import common
+import tunnels
 from common import HostConfig, ToolError
 from policies import (
     SSH_CONNECTION_ERROR_EXIT,
@@ -121,6 +124,10 @@ def _size(path: Path) -> int:
     return sum(item.stat().st_size for item in path.rglob("*") if item.is_file())
 
 
+def _local_sha256(path: Path) -> str | None:
+    return common.sha256_file(path) if path.is_file() else None
+
+
 def tool_remote_upload(args: dict):
     host = _config_and_host(args)
     local = Path(common.require_str(args, "local")).expanduser().resolve()
@@ -132,6 +139,9 @@ def tool_remote_upload(args: dict):
     timeout = common.opt_int(args, "timeout", common.DEFAULT_TRANSFER_TIMEOUT, 1, common.MAX_TIMEOUT)
     guard_timeout = check_timeout(timeout)
     if_changed = common.opt_bool(args, "if_changed", False)
+    backup = common.opt_bool(args, "backup", False)
+    if backup and host.smb_for_files:
+        raise ToolError("SMB 上传不支持 backup，请改用 SSH")
     if if_changed:
         if local.is_dir():
             raise ToolError("if_changed 只支持单文件上传")
@@ -158,14 +168,30 @@ def tool_remote_upload(args: dict):
             transport, remote, local.name, overwrite, guard_timeout, allow_unknown
         )
         if checked:
+            backup_path = None
+            if backup:
+                if host.is_windows:
+                    raise ToolError("backup 暂只支持 Linux SSH")
+                kind = transport.kind(remote, guard_timeout)
+                target = transport.join(remote, local.name) if kind == "dir" else remote
+                if kind == "file":
+                    backup_path = f"{target}.bak_{time.strftime('%Y%m%d_%H%M%S')}"
+                    command = f"cp -a -- {shlex.quote(target)} {shlex.quote(backup_path)}"
+                    backup_result = transport.exec(command, None, guard_timeout)
+                    if backup_result.exit_code != 0:
+                        raise ToolError(f"备份远端文件失败：{backup_result.stderr or backup_result.stdout}")
             if create_dirs:
                 transport.ensure_dirs(remote, guard_timeout)
             result = transport.upload(local, remote, local.is_dir(), timeout)
             if result.exit_code == 0:
-                return {
+                data = {
                     "alias": host.alias, "transport": "ssh", "local": str(local),
                     "remote": remote, "bytes": _size(local),
+                    "sha256": _local_sha256(local),
                 }
+                if backup_path:
+                    data["backup"] = backup_path
+                return data
             scp_error = f"SCP 上传失败（退出码 {result.exit_code}）：{result.stderr or result.stdout}"
             # 只在 SSH 连接类失败时回退 SMB；认证、路径、权限错误原样报出
             if not can_fallback_to_smb(host, result.exit_code):
@@ -185,6 +211,7 @@ def tool_remote_upload(args: dict):
     data = {
         "alias": host.alias, "transport": "smb", "share": share,
         "local": str(local), "remote": remote_rel, "bytes": local.stat().st_size,
+        "sha256": _local_sha256(local),
     }
     if scp_error:
         data["scpError"] = scp_error
@@ -353,9 +380,24 @@ def tool_remote_service(args: dict):
         raise ToolError("该动作需要 name")
     timeout = common.opt_int(args, "timeout", common.DEFAULT_TIMEOUT, 1, common.MAX_TIMEOUT)
     result = _ssh(host).service(action, name or "", timeout)
-    return {"alias": host.alias, "action": action, "name": name,
+    data = {"alias": host.alias, "action": action, "name": name,
             "exitCode": result.exit_code,
             "output": common.strip_ansi(result.stdout or result.stderr)}
+    wait_port = common.opt_int(args, "wait_port", 0, 0, 65535)
+    if wait_port:
+        wait_timeout = common.opt_int(args, "wait_timeout", 30, 1, 570)
+        started = time.monotonic()
+        deadline = started + wait_timeout
+        state = "timeout"
+        while time.monotonic() < deadline:
+            if common.port_state(host.host, wait_port) == "open":
+                state = "open"
+                break
+            time.sleep(0.3)
+        data["waitPort"] = wait_port
+        data["portOpen"] = state == "open"
+        data["waitMs"] = int((time.monotonic() - started) * 1000)
+    return data
 
 
 def tool_remote_schtask(args: dict):
@@ -372,6 +414,27 @@ def tool_remote_schtask(args: dict):
     return {"alias": host.alias, "action": action, "name": name,
             "exitCode": result.exit_code,
             "output": common.strip_ansi(result.stdout or result.stderr)}
+
+
+def tool_remote_tunnel_start(args: dict):
+    host = _config_and_host(args)
+    local_port = common.opt_int(args, "local_port", 0, 0, 65535)
+    remote_port = common.opt_int(args, "remote_port", 0, 0, 65535)
+    if not local_port or not remote_port:
+        raise ToolError("local_port 和 remote_port 必填，范围 1-65535")
+    local_host = common.opt_str(args, "local_host", "127.0.0.1") or "127.0.0.1"
+    remote_host = common.opt_str(args, "remote_host", "127.0.0.1") or "127.0.0.1"
+    timeout = common.opt_int(args, "timeout", 5, 1, 60)
+    return tunnels.start(host, local_host, local_port, remote_host, remote_port, timeout)
+
+
+def tool_remote_tunnel_list(args: dict):
+    return {"tunnels": tunnels.list_tunnels()}
+
+
+def tool_remote_tunnel_stop(args: dict):
+    tunnel_id = common.require_str(args, "id")
+    return tunnels.stop(tunnel_id)
 
 
 TOOLS = {
@@ -428,6 +491,7 @@ TOOLS = {
                     "remote": {"type": "string", "description": "远端路径，Windows 可写 C:\\path\\file"},
                     "overwrite": {"type": "boolean", "description": "远端已存在时是否覆盖，默认 false"},
                     "if_changed": {"type": "boolean", "description": "内容相同则跳过上传；不同则覆盖。仅 SSH 单文件"},
+                    "backup": {"type": "boolean", "description": "覆盖前把远端原文件备份为 <文件名>.bak_时间戳；仅 Linux SSH"},
                     "create_dirs": {"type": "boolean", "description": "父目录不存在时自动创建，默认 true"},
                     "timeout": {"type": "integer", "minimum": 1, "maximum": 600, "description": "默认 300 秒"},
                 },
@@ -566,6 +630,10 @@ TOOLS = {
                     "action": {"type": "string", "enum": ["list", "status", "start", "stop", "restart"]},
                     "name": {"type": "string", "description": "服务名；list 可省略"},
                     "timeout": {"type": "integer", "minimum": 1, "maximum": 600},
+                    "wait_port": {"type": "integer", "minimum": 1, "maximum": 65535,
+                                  "description": "操作后等待该远端端口打开，如 25013"},
+                    "wait_timeout": {"type": "integer", "minimum": 1, "maximum": 570,
+                                     "description": "等端口超时秒数，默认 30"},
                 },
                 "required": ["alias", "action"],
             },
@@ -593,5 +661,45 @@ TOOLS = {
             },
         },
         "handler": tool_remote_schtask,
+    },
+    "remote_tunnel_start": {
+        "schema": {
+            "name": "remote_tunnel_start",
+            "description": "建立 SSH 本地端口转发并常驻，返回隧道 id；用于浏览器等访问远端内网端口。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "alias": {"type": "string"},
+                    "local_host": {"type": "string", "description": "本地监听地址，默认 127.0.0.1"},
+                    "local_port": {"type": "integer", "minimum": 1, "maximum": 65535},
+                    "remote_host": {"type": "string", "description": "远端目标地址，默认 127.0.0.1"},
+                    "remote_port": {"type": "integer", "minimum": 1, "maximum": 65535},
+                    "timeout": {"type": "integer", "minimum": 1, "maximum": 60,
+                                "description": "等待隧道就绪秒数，默认 5"},
+                },
+                "required": ["alias", "local_port", "remote_port"],
+            },
+        },
+        "handler": tool_remote_tunnel_start,
+    },
+    "remote_tunnel_list": {
+        "schema": {
+            "name": "remote_tunnel_list",
+            "description": "列出当前存活的 SSH 隧道。",
+            "inputSchema": {"type": "object", "properties": {}},
+        },
+        "handler": tool_remote_tunnel_list,
+    },
+    "remote_tunnel_stop": {
+        "schema": {
+            "name": "remote_tunnel_stop",
+            "description": "关闭指定 SSH 隧道。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"id": {"type": "string", "description": "隧道 id"}},
+                "required": ["id"],
+            },
+        },
+        "handler": tool_remote_tunnel_stop,
     },
 }
