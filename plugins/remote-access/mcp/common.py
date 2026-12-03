@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import os
 import re
@@ -16,6 +17,7 @@ import signal
 import socket
 import subprocess
 import time
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,6 +27,7 @@ DEFAULT_TIMEOUT = 30
 DEFAULT_TRANSFER_TIMEOUT = 300
 MAX_TIMEOUT = 600
 ENV_PATTERN = re.compile(r"^\$\{ENV:([A-Za-z_][A-Za-z0-9_]*)\}$")
+ANSI_PATTERN = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 
 
 class ToolError(Exception):
@@ -173,6 +176,41 @@ def truncate(text, limit: int = OUTPUT_LIMIT) -> str:
     if len(text) <= limit:
         return text
     return text[:limit] + f"\n...[已截断，原始长度 {len(text)} 字符]"
+
+
+def strip_ansi(text) -> str:
+    """去掉终端控制序列，CLI 进度条、光标控制会塞满输出。"""
+    if not text:
+        return text or ""
+    return ANSI_PATTERN.sub("", text)
+
+
+CLIXML_MARK = "#< CLIXML"
+CLIXML_ESCAPE = re.compile(r"_x([0-9A-Fa-f]{4})_")
+
+
+def _unescape_clixml_text(text: str) -> str:
+    text = html.unescape(text)
+    return CLIXML_ESCAPE.sub(lambda match: chr(int(match.group(1), 16)), text)
+
+
+def clean_clixml(text) -> str:
+    """PowerShell 非交互输出的 stderr 带 CLIXML 包装，解析出其中的文本。"""
+    if not text:
+        return text or ""
+    start = text.find(CLIXML_MARK)
+    if start < 0:
+        return text
+    body = text[start + len(CLIXML_MARK):].strip()
+    try:
+        root = ET.fromstring(body)
+    except ET.ParseError:
+        return _unescape_clixml_text(body)
+    parts = []
+    for node in root.iter():
+        if node.tag.rsplit("}", 1)[-1] == "S" and node.text:
+            parts.append(node.text)
+    return _unescape_clixml_text("".join(parts)) if parts else ""
 
 
 def _try_decode(data, encoding):

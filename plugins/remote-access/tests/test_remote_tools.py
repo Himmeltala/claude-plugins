@@ -121,7 +121,9 @@ class TestBuilders(unittest.TestCase):
         prefix = "powershell -NoProfile -EncodedCommand "
         self.assertTrue(argv[-1].startswith(prefix))
         decoded = base64.b64decode(argv[-1][len(prefix):]).decode("utf-16-le")
-        self.assertEqual(decoded, "$ProgressPreference='SilentlyContinue'; Get-Date")
+        self.assertTrue(decoded.endswith("Get-Date"))
+        self.assertIn("$ProgressPreference='SilentlyContinue'", decoded)
+        self.assertIn("[Console]::OutputEncoding=[Text.Encoding]::UTF8", decoded)
 
     def test_utf8_output_prefixes_cmd(self):
         cfg = replace(self.windows, utf8_output=True)
@@ -180,7 +182,8 @@ class TestBuilders(unittest.TestCase):
         command = runner.call_args[0][0][-1]
         prefix = "powershell -NoProfile -EncodedCommand "
         decoded = base64.b64decode(command[len(prefix):]).decode("utf-16-le")
-        self.assertIn("New-Item -ItemType Directory -Force -LiteralPath 'D:\\技术组\\app'", decoded)
+        # Windows PowerShell 5.1 的 New-Item 只支持 -Path
+        self.assertIn("New-Item -ItemType Directory -Force -Path 'D:\\技术组\\app'", decoded)
 
     def test_windows_kind_uses_encoded_powershell_for_chinese_path(self):
         with mock.patch.object(common, "run_command", return_value=common.ExecResult(2, "", "", 1)) as runner:
@@ -201,6 +204,155 @@ class TestBuilders(unittest.TestCase):
             transport, "_run", return_value=common.ExecResult(0, "attributes: A", "", 1)
         ):
             self.assertEqual(transport.kind("C:\\a.txt", 5), "exists")
+
+
+def decoded_ps(argv):
+    prefix = "powershell -NoProfile -EncodedCommand "
+    return base64.b64decode(argv[-1][len(prefix):]).decode("utf-16-le")
+
+
+class TestLongRunning(unittest.TestCase):
+    def setUp(self):
+        self.linux = common.HostConfig(
+            alias="l", host="10.0.0.1", user="root", password="pw"
+        )
+        self.windows = common.HostConfig(
+            alias="w", host="10.0.0.2", user="administrator", password="pw",
+            os="windows", shell="cmd",
+        )
+
+    def test_strip_ansi(self):
+        self.assertEqual(common.strip_ansi("\x1b[2Khi\x1b[?25h"), "hi")
+        self.assertEqual(common.strip_ansi(""), "")
+
+    def test_linux_spawn_builds_nohup_and_parses_pid(self):
+        with mock.patch.object(
+            common, "run_command", return_value=common.ExecResult(0, "12345\n", "", 1)
+        ) as runner:
+            info = ssh_transport.SshTransport(self.linux).spawn("echo hi", "/tmp/a.log", 5)
+        self.assertEqual(info["pid"], 12345)
+        self.assertEqual(info["logPath"], "/tmp/a.log")
+        command = runner.call_args[0][0][-1]
+        self.assertIn("nohup sh -c 'echo hi' > /tmp/a.log 2>&1 & echo $!", command)
+
+    def test_windows_spawn_uses_wmi_process_create(self):
+        with mock.patch.object(
+            common, "run_command", return_value=common.ExecResult(0, "777\r\n", "", 1)
+        ) as runner:
+            info = ssh_transport.SshTransport(self.windows).spawn("ping -n 100 127.0.0.1", "D:\\logs\\a.log", 5)
+        self.assertEqual(info["pid"], 777)
+        self.assertEqual(info["logPath"], "D:\\logs\\a.log")
+        script = decoded_ps(runner.call_args[0][0])
+        self.assertIn("Invoke-CimMethod -ClassName Win32_Process -MethodName Create", script)
+        self.assertIn("cmd.exe /c ping -n 100 127.0.0.1 > \"D:\\logs\\a.log\" 2>&1", script)
+
+    def test_spawn_reports_failure(self):
+        with mock.patch.object(
+            common, "run_command", return_value=common.ExecResult(1, "", "boom", 1)
+        ):
+            with self.assertRaises(common.ToolError):
+                ssh_transport.SshTransport(self.linux).spawn("false", None, 5)
+
+    def test_tail_and_kill_commands(self):
+        with mock.patch.object(
+            common, "run_command", return_value=common.ExecResult(0, "ok", "", 1)
+        ) as runner:
+            ssh_transport.SshTransport(self.linux).tail("/tmp/a b.log", 20, 5)
+            ssh_transport.SshTransport(self.linux).kill(42, False, 5)
+            ssh_transport.SshTransport(self.linux).kill(42, True, 5)
+        linux = runner.call_args_list
+        self.assertEqual(linux[0][0][0][-1], "tail -n 20 -- '/tmp/a b.log'")
+        self.assertEqual(linux[1][0][0][-1], "kill -TERM 42")
+        self.assertEqual(linux[2][0][0][-1], "kill -KILL 42")
+
+        with mock.patch.object(
+            common, "run_command", return_value=common.ExecResult(0, "", "", 1)
+        ) as runner:
+            ssh_transport.SshTransport(self.windows).tail("D:\\a b.txt", 20, 5)
+            ssh_transport.SshTransport(self.windows).kill(42, True, 5)
+        self.assertIn(
+            "Get-Content -LiteralPath 'D:\\a b.txt' -Tail 20",
+            decoded_ps(runner.call_args_list[0][0][0]),
+        )
+        self.assertEqual(runner.call_args_list[1][0][0][-1], "taskkill /PID 42 /T /F")
+
+    def test_ports_commands(self):
+        with mock.patch.object(
+            common, "run_command", return_value=common.ExecResult(0, "", "", 1)
+        ) as runner:
+            ssh_transport.SshTransport(self.linux).ports(5)
+        self.assertIn("ss -ltnp", runner.call_args[0][0][-1])
+        with mock.patch.object(
+            common, "run_command", return_value=common.ExecResult(0, "", "", 1)
+        ) as runner:
+            ssh_transport.SshTransport(self.windows).ports(5)
+        self.assertIn("netstat -ano", runner.call_args[0][0][-1])
+
+
+class TestOutputCleaningAndOps(unittest.TestCase):
+    def setUp(self):
+        self.linux = common.HostConfig(alias="l", host="10.0.0.1", user="root", password="pw")
+        self.windows = common.HostConfig(alias="w", host="10.0.0.2", user="administrator",
+                                         password="pw", os="windows", shell="cmd")
+
+    def test_clean_clixml(self):
+        raw = ('#< CLIXML\r\n<Objs Version="1.1.0.1" '
+               'xmlns="http://schemas.microsoft.com/powershell/2004/04">'
+               '<S S="Error">第一行_x000D__x000A_第二行</S></Objs>')
+        self.assertEqual(common.clean_clixml(raw), "第一行\r\n第二行")
+        self.assertEqual(common.clean_clixml("普通错误"), "普通错误")
+
+    def test_wait_commands(self):
+        with mock.patch.object(common, "run_command",
+                               return_value=common.ExecResult(0, "exited\n", "", 1)) as runner:
+            result = ssh_transport.SshTransport(self.linux).wait(42, 10, 40)
+        self.assertIn("timeout 10 sh -c 'while kill -0 42", runner.call_args[0][0][-1])
+        self.assertEqual(result.stdout.strip(), "exited")
+        with mock.patch.object(common, "run_command",
+                               return_value=common.ExecResult(0, "timeout\r\n", "", 1)) as runner:
+            ssh_transport.SshTransport(self.windows).wait(42, 10, 40)
+        self.assertIn("Get-Process -Id 42", decoded_ps(runner.call_args[0][0]))
+
+    def test_sha256_commands(self):
+        with mock.patch.object(common, "run_command",
+                               return_value=common.ExecResult(0, "abc", "", 1)) as runner:
+            ssh_transport.SshTransport(self.linux).sha256("/tmp/a b.txt", 5)
+        self.assertIn("sha256sum -- '/tmp/a b.txt'", runner.call_args[0][0][-1])
+        with mock.patch.object(common, "run_command",
+                               return_value=common.ExecResult(0, "abc", "", 1)) as runner:
+            ssh_transport.SshTransport(self.windows).sha256("D:\\a.txt", 5)
+        self.assertIn("Get-FileHash -Algorithm SHA256 -LiteralPath 'D:\\a.txt'",
+                      decoded_ps(runner.call_args[0][0]))
+
+    def test_service_commands(self):
+        with mock.patch.object(common, "run_command",
+                               return_value=common.ExecResult(0, "", "", 1)) as runner:
+            ssh_transport.SshTransport(self.linux).service("restart", "nginx", 5)
+        self.assertEqual(runner.call_args[0][0][-1], "systemctl restart nginx")
+        with mock.patch.object(common, "run_command",
+                               return_value=common.ExecResult(0, "", "", 1)) as runner:
+            ssh_transport.SshTransport(self.windows).service("status", "Spooler", 5)
+        self.assertIn("Get-Service -Name 'Spooler'", decoded_ps(runner.call_args[0][0]))
+        with self.assertRaises(common.ToolError):
+            ssh_transport.SshTransport(self.linux).service("start", "", 5)
+
+    def test_schtask_commands(self):
+        with mock.patch.object(common, "run_command",
+                               return_value=common.ExecResult(0, "created", "", 1)) as runner:
+            ssh_transport.SshTransport(self.windows).schtask(
+                "create", "TestJob", "echo hi", "startup", None, 5)
+        script = decoded_ps(runner.call_args[0][0])
+        self.assertIn("Register-ScheduledTask -TaskName 'TestJob'", script)
+        self.assertIn("New-ScheduledTaskTrigger -AtStartup", script)
+        self.assertIn("/c echo hi", script)
+        with mock.patch.object(common, "run_command",
+                               return_value=common.ExecResult(0, "", "", 1)) as runner:
+            ssh_transport.SshTransport(self.windows).schtask(
+                "create", "OnceJob", "echo hi", "once", "2026-12-03 18:00", 5)
+        script = decoded_ps(runner.call_args[0][0])
+        self.assertIn("ParseExact('2026-12-03 18:00'", script)
+        with self.assertRaises(common.ToolError):
+            ssh_transport.SshTransport(self.linux).schtask("list", "", None, None, None, 5)
 
 
 class TestPolicies(unittest.TestCase):
@@ -317,6 +469,47 @@ class TestTools(unittest.TestCase):
         self.assertEqual(data["transport"], "smb")
         self.assertIn("SCP 上传失败", data["scpError"])
 
+    def test_kill_rejects_invalid_pid(self):
+        with self.assertRaises(common.ToolError):
+            remote_tools.tool_remote_kill({"alias": "l", "pid": 0})
+        with self.assertRaises(common.ToolError):
+            remote_tools.tool_remote_kill({"alias": "l", "pid": "42"})
+
+    def test_exec_strip_ansi_option(self):
+        output = common.ExecResult(0, "\x1b[2Kdone", "", 1)
+        with mock.patch.object(ssh_transport.SshTransport, "exec", return_value=output):
+            data = remote_tools.tool_remote_exec({"alias": "l", "command": "x", "strip_ansi": True})
+        self.assertEqual(data["stdout"], "done")
+
+    def test_upload_if_changed_skips_identical(self):
+        local = Path(self.temp.name) / "a.txt"
+        local.write_text("x", encoding="utf-8")
+        digest = common.sha256_file(local)
+        with mock.patch.object(ssh_transport.SshTransport, "kind", return_value="file"), \
+                mock.patch.object(ssh_transport.SshTransport, "sha256",
+                                  return_value=common.ExecResult(0, digest, "", 1)), \
+                mock.patch.object(ssh_transport.SshTransport, "upload") as upload:
+            data = remote_tools.tool_remote_upload({
+                "alias": "l", "local": str(local), "remote": "/opt/a.txt", "if_changed": True,
+            })
+        self.assertTrue(data["skipped"])
+        upload.assert_not_called()
+
+    def test_upload_if_changed_uploads_different(self):
+        local = Path(self.temp.name) / "a.txt"
+        local.write_text("x", encoding="utf-8")
+        with mock.patch.object(ssh_transport.SshTransport, "kind", return_value="file"), \
+                mock.patch.object(ssh_transport.SshTransport, "sha256",
+                                  return_value=common.ExecResult(0, "0" * 64, "", 1)), \
+                mock.patch.object(ssh_transport.SshTransport, "ensure_dirs"), \
+                mock.patch.object(ssh_transport.SshTransport, "upload",
+                                  return_value=common.ExecResult(0, "", "", 1)):
+            data = remote_tools.tool_remote_upload({
+                "alias": "l", "local": str(local), "remote": "/opt/a.txt", "if_changed": True,
+            })
+        self.assertNotIn("skipped", data)
+        self.assertEqual(data["remote"], "/opt/a.txt")
+
     def test_probe_uses_configured_ports(self):
         with mock.patch.object(common, "port_state", side_effect=lambda host, port: "open"):
             data = remote_tools.tool_remote_probe({"host": "10.0.0.9", "ports": [22, 445]})
@@ -351,8 +544,10 @@ class TestProtocol(unittest.TestCase):
         self.assertRegex(init["result"]["serverInfo"]["version"], r"^\d+\.\d+\.\d+$")
         listing = rpc(self.proc, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         names = [item["name"] for item in listing["result"]["tools"]]
-        self.assertEqual(len(names), 6)
-        self.assertIn("remote_exec", names)
+        self.assertEqual(len(names), 13)
+        for name in ("remote_exec", "remote_spawn", "remote_tail", "remote_kill", "remote_ports",
+                     "remote_wait", "remote_service", "remote_schtask"):
+            self.assertIn(name, names)
 
     def test_unknown_method(self):
         resp = rpc(self.proc, {"jsonrpc": "2.0", "id": 3, "method": "no/such"})

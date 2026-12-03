@@ -95,12 +95,16 @@ def tool_remote_exec(args: dict):
     command = common.require_str(args, "command")
     shell = common.opt_str(args, "shell")
     timeout = common.opt_int(args, "timeout", common.DEFAULT_TIMEOUT, 1, common.MAX_TIMEOUT)
+    strip_ansi = common.opt_bool(args, "strip_ansi", False)
     result = _ssh(host).exec(command, shell, timeout)
+    stdout, stderr = result.stdout, result.stderr
+    if strip_ansi:
+        stdout, stderr = common.strip_ansi(stdout), common.strip_ansi(stderr)
     data = {
         "alias": host.alias,
         "exitCode": result.exit_code,
-        "stdout": result.stdout,
-        "stderr": result.stderr,
+        "stdout": stdout,
+        "stderr": stderr,
         "durationMs": result.duration_ms,
     }
     if result.exit_code == SSH_CONNECTION_ERROR_EXIT:
@@ -127,6 +131,25 @@ def tool_remote_upload(args: dict):
     create_dirs = common.opt_bool(args, "create_dirs", True)
     timeout = common.opt_int(args, "timeout", common.DEFAULT_TRANSFER_TIMEOUT, 1, common.MAX_TIMEOUT)
     guard_timeout = check_timeout(timeout)
+    if_changed = common.opt_bool(args, "if_changed", False)
+    if if_changed:
+        if local.is_dir():
+            raise ToolError("if_changed 只支持单文件上传")
+        if host.smb_for_files:
+            raise ToolError("SMB 传输不支持 if_changed，请用 SSH")
+        transport = _ssh(host)
+        kind = transport.kind(remote, guard_timeout)
+        target = transport.join(remote, local.name) if kind == "dir" else remote
+        remote_hash = transport.sha256(target, guard_timeout).stdout.strip().lower()
+        local_hash = common.sha256_file(local)
+        if kind == "file" and len(remote_hash) == 64 and remote_hash == local_hash:
+            return {
+                "alias": host.alias, "transport": "ssh", "local": str(local),
+                "remote": target, "bytes": local.stat().st_size,
+                "skipped": True, "reason": "内容相同，未上传", "sha256": local_hash,
+            }
+        # 内容不同视为显式要求更新，跳过覆盖保护
+        overwrite = overwrite or kind == "file"
     scp_error = None
     if not host.smb_for_files:
         transport = _ssh(host)
@@ -237,6 +260,120 @@ def tool_remote_list(args: dict):
     }
 
 
+def _exec_host(args: dict) -> HostConfig:
+    host = _config_and_host(args)
+    if not host.can_exec():
+        raise ToolError("Windows 主机未开启 OpenSSH，请先在桌面启用 sshd 并放行 22 端口")
+    return host
+
+
+def tool_remote_spawn(args: dict):
+    host = _exec_host(args)
+    command = common.require_str(args, "command")
+    log_path = common.opt_str(args, "log")
+    timeout = common.opt_int(args, "timeout", common.DEFAULT_TIMEOUT, 1, common.MAX_TIMEOUT)
+    info = _ssh(host).spawn(command, log_path, timeout)
+    data = {"alias": host.alias, "command": command, **info}
+    if host.is_windows:
+        data["note"] = "Windows 用 WMI 创建进程，不随 SSH 断开；进程身份是登录用户，输出合并写入 logPath"
+    return data
+
+
+def tool_remote_tail(args: dict):
+    host = _exec_host(args)
+    path = common.require_str(args, "path")
+    lines = common.opt_int(args, "lines", 50, 1, 5000)
+    timeout = common.opt_int(args, "timeout", common.DEFAULT_TIMEOUT, 1, common.MAX_TIMEOUT)
+    strip_ansi = common.opt_bool(args, "strip_ansi", False)
+    result = _ssh(host).tail(path, lines, timeout)
+    output = result.stdout or result.stderr
+    if strip_ansi:
+        output = common.strip_ansi(output)
+    return {
+        "alias": host.alias, "path": path, "exitCode": result.exit_code,
+        "output": output, "durationMs": result.duration_ms,
+    }
+
+
+def tool_remote_kill(args: dict):
+    host = _exec_host(args)
+    pid = args.get("pid")
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid < 1:
+        raise ToolError("参数 pid 必须是正整数")
+    force = common.opt_bool(args, "force", False)
+    timeout = common.opt_int(args, "timeout", common.DEFAULT_TIMEOUT, 1, common.MAX_TIMEOUT)
+    result = _ssh(host).kill(pid, force, timeout)
+    return {
+        "alias": host.alias, "pid": pid, "force": force,
+        "exitCode": result.exit_code,
+        "output": result.stdout or result.stderr,
+    }
+
+
+def tool_remote_ports(args: dict):
+    host = _exec_host(args)
+    timeout = common.opt_int(args, "timeout", common.DEFAULT_TIMEOUT, 1, common.MAX_TIMEOUT)
+    result = _ssh(host).ports(timeout)
+    return {
+        "alias": host.alias, "exitCode": result.exit_code,
+        "output": common.strip_ansi(result.stdout or result.stderr),
+    }
+
+
+def _require_pid(args: dict) -> int:
+    pid = args.get("pid")
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid < 1:
+        raise ToolError("参数 pid 必须是正整数")
+    return pid
+
+
+def tool_remote_wait(args: dict):
+    host = _exec_host(args)
+    pid = _require_pid(args)
+    seconds = common.opt_int(args, "timeout", 60, 1, 570)
+    log_path = common.opt_str(args, "log")
+    lines = common.opt_int(args, "lines", 20, 1, 5000)
+    transport = _ssh(host)
+    result = transport.wait(pid, seconds, min(seconds + 30, common.MAX_TIMEOUT))
+    output = result.stdout.strip()
+    status = "exited" if "exited" in output else "timeout" if "timeout" in output else "unknown"
+    data = {"alias": host.alias, "pid": pid, "status": status,
+            "waitedSeconds": seconds, "exitCode": result.exit_code}
+    if log_path:
+        tail = transport.tail(log_path, lines, common.DEFAULT_TIMEOUT)
+        data["log"] = common.strip_ansi(tail.stdout or tail.stderr)
+    return data
+
+
+def tool_remote_service(args: dict):
+    host = _exec_host(args)
+    action = common.require_str(args, "action")
+    name = common.opt_str(args, "name")
+    if action != "list" and not name:
+        raise ToolError("该动作需要 name")
+    timeout = common.opt_int(args, "timeout", common.DEFAULT_TIMEOUT, 1, common.MAX_TIMEOUT)
+    result = _ssh(host).service(action, name or "", timeout)
+    return {"alias": host.alias, "action": action, "name": name,
+            "exitCode": result.exit_code,
+            "output": common.strip_ansi(result.stdout or result.stderr)}
+
+
+def tool_remote_schtask(args: dict):
+    host = _exec_host(args)
+    action = common.require_str(args, "action")
+    name = common.opt_str(args, "name")
+    if action != "list" and not name:
+        raise ToolError("该动作需要 name")
+    command = common.opt_str(args, "command")
+    trigger = common.opt_str(args, "trigger")
+    start_time = common.opt_str(args, "start_time")
+    timeout = common.opt_int(args, "timeout", common.DEFAULT_TIMEOUT, 1, common.MAX_TIMEOUT)
+    result = _ssh(host).schtask(action, name or "", command, trigger, start_time, timeout)
+    return {"alias": host.alias, "action": action, "name": name,
+            "exitCode": result.exit_code,
+            "output": common.strip_ansi(result.stdout or result.stderr)}
+
+
 TOOLS = {
     "remote_hosts": {
         "schema": {
@@ -272,6 +409,7 @@ TOOLS = {
                     "command": {"type": "string", "description": "远端命令"},
                     "shell": {"type": "string", "enum": ["cmd", "powershell"], "description": "Windows 主机可指定"},
                     "timeout": {"type": "integer", "minimum": 1, "maximum": 600, "description": "默认 30 秒"},
+                    "strip_ansi": {"type": "boolean", "description": "去掉终端控制序列，默认 false"},
                 },
                 "required": ["alias", "command"],
             },
@@ -289,6 +427,7 @@ TOOLS = {
                     "local": {"type": "string", "description": "本地文件或目录"},
                     "remote": {"type": "string", "description": "远端路径，Windows 可写 C:\\path\\file"},
                     "overwrite": {"type": "boolean", "description": "远端已存在时是否覆盖，默认 false"},
+                    "if_changed": {"type": "boolean", "description": "内容相同则跳过上传；不同则覆盖。仅 SSH 单文件"},
                     "create_dirs": {"type": "boolean", "description": "父目录不存在时自动创建，默认 true"},
                     "timeout": {"type": "integer", "minimum": 1, "maximum": 600, "description": "默认 300 秒"},
                 },
@@ -330,5 +469,129 @@ TOOLS = {
             },
         },
         "handler": tool_remote_list,
+    },
+    "remote_spawn": {
+        "schema": {
+            "name": "remote_spawn",
+            "description": "后台启动长任务，立即返回进程号与日志路径；用 remote_tail 看进度、remote_kill 结束。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "alias": {"type": "string"},
+                    "command": {"type": "string", "description": "远端命令，Linux 走 sh -c，Windows 走 cmd /c"},
+                    "log": {"type": "string", "description": "日志文件路径；默认临时目录"},
+                    "timeout": {"type": "integer", "minimum": 1, "maximum": 600},
+                },
+                "required": ["alias", "command"],
+            },
+        },
+        "handler": tool_remote_spawn,
+    },
+    "remote_tail": {
+        "schema": {
+            "name": "remote_tail",
+            "description": "读取远端文件末尾若干行，用于轮询后台任务日志。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "alias": {"type": "string"},
+                    "path": {"type": "string", "description": "远端文件路径"},
+                    "lines": {"type": "integer", "minimum": 1, "maximum": 5000, "description": "默认 50 行"},
+                    "strip_ansi": {"type": "boolean", "description": "去掉终端控制序列，默认 false"},
+                    "timeout": {"type": "integer", "minimum": 1, "maximum": 600},
+                },
+                "required": ["alias", "path"],
+            },
+        },
+        "handler": tool_remote_tail,
+    },
+    "remote_kill": {
+        "schema": {
+            "name": "remote_kill",
+            "description": "按进程号结束远端进程：Windows taskkill /T，Linux kill。force=true 用强杀。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "alias": {"type": "string"},
+                    "pid": {"type": "integer", "minimum": 1},
+                    "force": {"type": "boolean", "description": "强杀，默认 false"},
+                    "timeout": {"type": "integer", "minimum": 1, "maximum": 600},
+                },
+                "required": ["alias", "pid"],
+            },
+        },
+        "handler": tool_remote_kill,
+    },
+    "remote_ports": {
+        "schema": {
+            "name": "remote_ports",
+            "description": "列出远端正在监听的 TCP 端口。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "alias": {"type": "string"},
+                    "timeout": {"type": "integer", "minimum": 1, "maximum": 600},
+                },
+                "required": ["alias"],
+            },
+        },
+        "handler": tool_remote_ports,
+    },
+    "remote_wait": {
+        "schema": {
+            "name": "remote_wait",
+            "description": "等进程退出，最多 timeout 秒；可顺带返回日志末尾。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "alias": {"type": "string"},
+                    "pid": {"type": "integer", "minimum": 1},
+                    "timeout": {"type": "integer", "minimum": 1, "maximum": 570, "description": "默认 60 秒"},
+                    "log": {"type": "string", "description": "日志路径，传入时返回末尾 lines 行"},
+                    "lines": {"type": "integer", "minimum": 1, "maximum": 5000, "description": "默认 20 行"},
+                },
+                "required": ["alias", "pid"],
+            },
+        },
+        "handler": tool_remote_wait,
+    },
+    "remote_service": {
+        "schema": {
+            "name": "remote_service",
+            "description": "查看与操作系统服务：Linux systemctl，Windows Get-Service/Start-Service。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "alias": {"type": "string"},
+                    "action": {"type": "string", "enum": ["list", "status", "start", "stop", "restart"]},
+                    "name": {"type": "string", "description": "服务名；list 可省略"},
+                    "timeout": {"type": "integer", "minimum": 1, "maximum": 600},
+                },
+                "required": ["alias", "action"],
+            },
+        },
+        "handler": tool_remote_service,
+    },
+    "remote_schtask": {
+        "schema": {
+            "name": "remote_schtask",
+            "description": "Windows 计划任务管理：list/query/create/run/delete/enable/disable。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "alias": {"type": "string"},
+                    "action": {"type": "string",
+                               "enum": ["list", "query", "create", "run", "delete", "enable", "disable"]},
+                    "name": {"type": "string", "description": "任务名；list 可省略"},
+                    "command": {"type": "string", "description": "create 时的命令，经 cmd /c 执行"},
+                    "trigger": {"type": "string", "enum": ["startup", "logon", "once"],
+                                "description": "默认 startup"},
+                    "start_time": {"type": "string", "description": "trigger=once 时必填，yyyy-MM-dd HH:mm"},
+                    "timeout": {"type": "integer", "minimum": 1, "maximum": 600},
+                },
+                "required": ["alias", "action"],
+            },
+        },
+        "handler": tool_remote_schtask,
     },
 }

@@ -56,8 +56,15 @@ command -v ssh scp sshpass smbclient
 | --- | --- |
 | `remote_hosts` | 列出别名与连接信息，不含密码 |
 | `remote_probe` | 探测 22/445/3389/5985 |
-| `remote_exec` | SSH 执行命令，返回退出码、stdout、stderr |
-| `remote_upload` | 上传文件，优先 SCP，Windows 可回退 SMB；默认不覆盖远端，父目录不存在时自动创建 |
+| `remote_exec` | SSH 执行命令，返回退出码、stdout、stderr；`strip_ansi` 去控制序列 |
+| `remote_spawn` | 后台启动长任务，返回 pid 与日志路径，不随 SSH 断开 |
+| `remote_tail` | 读远端文件末尾若干行，轮询后台任务日志 |
+| `remote_wait` | 等进程退出，最多 570 秒，可返回日志尾部 |
+| `remote_kill` | 按 pid 结束远端进程，Windows 连子进程一起杀 |
+| `remote_ports` | 列出远端监听端口 |
+| `remote_service` | 服务列表、状态、启停、重启（systemd / Windows 服务） |
+| `remote_schtask` | Windows 计划任务增删查启停 |
+| `remote_upload` | 上传文件，优先 SCP，Windows 可回退 SMB；默认不覆盖远端，`if_changed` 按 SHA256 跳过相同文件 |
 | `remote_download` | 下载文件，默认不覆盖本地 |
 | `remote_list` | 列远端目录 |
 

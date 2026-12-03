@@ -44,6 +44,13 @@ description: 连接 Linux 与 Windows 远程主机：SSH 执行命令、SCP 传�
 | 看已配置主机 | `remote_hosts` |
 | 看 22/445/3389/5985 通不通 | `remote_probe` |
 | 执行命令 | `remote_exec` |
+| 启动长任务、立即返回 | `remote_spawn` |
+| 看后台任务日志 | `remote_tail` |
+| 等进程结束 | `remote_wait` |
+| 结束远端进程 | `remote_kill` |
+| 看已监听端口 | `remote_ports` |
+| 服务启停与状态 | `remote_service` |
+| Windows 计划任务 | `remote_schtask` |
 | 上传文件 | `remote_upload` |
 | 下载文件 | `remote_download` |
 | 列目录 | `remote_list` |
@@ -72,7 +79,42 @@ Windows PowerShell：
 - Windows 上跑 PowerShell 用 `"shell": "powershell"`，不要把 `powershell -NoProfile -Command` 嵌进 cmd。嵌套会多一层引号转义，进度条在非交互 SSH 下还会报 `Write-Progress ... 拒绝访问`。
 - cmd 的 `timeout /t` 在 SSH 非交互会话里会报“不支持输入重新定向”，等待改用 `Start-Sleep`（配合 `shell: "powershell"`）。
 - 退出码、stdout、stderr 原样返回；不要只看 stdout。`findstr`、`netstat | findstr` 无匹配时返回 1 属正常。
+- PowerShell 的 CLIXML 包装会在插件内解析成纯文本，不用再自己拆 `<Objs>`。
 - 删除、关机、重启、格式化、覆盖系统文件前先向用户确认。
+
+## 长任务
+
+超过几十秒的命令（下载、安装、构建）不要直接 `remote_exec` 硬等，超时后远端子进程可能残留。
+
+```json
+{"alias": "win185", "command": "ollama pull qwen3-coder:30b", "log": "D:\\logs\\pull.log"}
+```
+
+返回 `pid`、`logPath`（Windows 另有 `errPath`）。之后：
+
+```json
+{"alias": "win185", "path": "D:\\logs\\pull.log", "lines": 20, "strip_ansi": true}
+{"alias": "win185", "pid": 12345, "force": true}
+```
+
+- Linux 用 `nohup sh -c ... &` 启动，进程不随 SSH 断开。
+- Windows 用 WMI `Win32_Process.Create` 启动，进程不随 SSH 断开，身份是登录用户；stdout 与 stderr 合并写入 `logPath`。`Start-Process` 起的子进程会随会话被杀，不要用。
+- 需要开机自启或重启后仍运行，另行用计划任务，不在 `remote_spawn` 范围内。
+- 拉取、安装类命令的输出带终端控制序列，用 `strip_ansi: true` 去掉，再判断进度。
+- 轮询日志按时间间隔来，不要连续刷；也可以 `remote_wait` 一次等到进程退出，`{"alias": "win185", "pid": 12345, "timeout": 120, "log": "D:\\logs\\pull.log"}`。
+- `remote_wait` 最多等 570 秒，返回 `status` 为 `exited` 或 `timeout`；超时不代表进程已死，要停用 `remote_kill`。
+
+## 服务与计划任务
+
+```json
+{"alias": "linux01", "action": "status", "name": "nginx"}
+{"alias": "win185", "action": "restart", "name": "Spooler"}
+{"alias": "win185", "action": "create", "name": "MyJob", "command": "D:\\app\\run.bat", "trigger": "startup"}
+```
+
+- `remote_service` 动作：`list`、`status`、`start`、`stop`、`restart`。Linux 走 systemctl，Windows 走 Get-Service/Start-Service。
+- `remote_schtask` 仅 Windows，动作：`list`、`query`、`create`、`run`、`delete`、`enable`、`disable`。`trigger` 取 `startup`（默认）、`logon`、`once`；`once` 必须给 `start_time`，格式 `yyyy-MM-dd HH:mm`。
+- 启停服务、建删计划任务属于变更操作，先向用户确认。
 
 ## 传文件
 
@@ -84,6 +126,7 @@ Windows PowerShell：
 
 - 上传默认不覆盖远端同名文件，下载默认不覆盖本地文件；需要覆盖传 `"overwrite": true`。重复部署同一路径时必须显式传，否则上传会被拒绝。
 - 上传默认自动创建缺失的父目录；不想让插件建目录时传 `"create_dirs": false`。
+- 重复部署同一文件用 `"if_changed": true`：SHA256 相同则跳过（返回 `skipped`），不同则覆盖。仅限 SSH 单文件，SMB 不支持。
 - 文件传输默认超时 300 秒，可用 `timeout` 调整，最大 600 秒。
 - Windows 有 SSH 时走 SCP；只有 SSH 连接失败（退出码 255）且配置了 `smb_share` 时才回退 SMB，认证或路径错误直接报出。
 - SMB 上传不支持目录，目录先打包。
