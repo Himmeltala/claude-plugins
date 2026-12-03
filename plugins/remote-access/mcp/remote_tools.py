@@ -387,15 +387,11 @@ def tool_remote_service(args: dict):
     if wait_port:
         wait_timeout = common.opt_int(args, "wait_timeout", 30, 1, 570)
         started = time.monotonic()
-        deadline = started + wait_timeout
-        state = "timeout"
-        while time.monotonic() < deadline:
-            if common.port_state(host.host, wait_port) == "open":
-                state = "open"
-                break
-            time.sleep(0.3)
+        probe = _ssh(host).wait_port(wait_port, wait_timeout,
+                                     min(wait_timeout + 30, common.MAX_TIMEOUT))
+        output = (probe.stdout or "").strip()
         data["waitPort"] = wait_port
-        data["portOpen"] = state == "open"
+        data["portOpen"] = probe.exit_code == 0 or "open" in output
         data["waitMs"] = int((time.monotonic() - started) * 1000)
     return data
 

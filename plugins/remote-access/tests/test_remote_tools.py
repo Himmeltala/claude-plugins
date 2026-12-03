@@ -314,6 +314,17 @@ class TestOutputCleaningAndOps(unittest.TestCase):
             ssh_transport.SshTransport(self.windows).wait(42, 10, 40)
         self.assertIn("Get-Process -Id 42", decoded_ps(runner.call_args[0][0]))
 
+    def test_wait_port_commands(self):
+        with mock.patch.object(common, "run_command",
+                               return_value=common.ExecResult(0, "open\n", "", 1)) as runner:
+            result = ssh_transport.SshTransport(self.linux).wait_port(25013, 30, 60)
+        self.assertEqual(result.stdout.strip(), "open")
+        self.assertIn("/dev/tcp/127.0.0.1/25013", runner.call_args[0][0][-1])
+        with mock.patch.object(common, "run_command",
+                               return_value=common.ExecResult(0, "open\r\n", "", 1)) as runner:
+            ssh_transport.SshTransport(self.windows).wait_port(25013, 30, 60)
+        self.assertIn("Connect('127.0.0.1',25013)", decoded_ps(runner.call_args[0][0]))
+
     def test_sha256_commands(self):
         with mock.patch.object(common, "run_command",
                                return_value=common.ExecResult(0, "abc", "", 1)) as runner:

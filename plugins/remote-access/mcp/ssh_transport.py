@@ -241,6 +241,25 @@ class SshTransport:
             return self.exec("netstat -ano | findstr LISTENING", None, timeout)
         return self.exec("ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null", None, timeout)
 
+    def wait_port(self, port: int, seconds: int, timeout: int):
+        """在远端本机等端口打开；控制端网络不可达或端口只监听回环时也能判断。"""
+        if self.host.is_windows:
+            script = (
+                f"$end=(Get-Date).AddSeconds({seconds}); "
+                "while((Get-Date) -lt $end){ "
+                f"try{{ $c=New-Object Net.Sockets.TcpClient; $c.Connect('127.0.0.1',{port}); "
+                "$c.Close(); 'open'; exit 0 }catch{}; "
+                "Start-Sleep -Milliseconds 500 }; 'timeout'; exit 1"
+            )
+            return self._ps(script, timeout)
+        script = (
+            f"end=$((SECONDS+{seconds})); "
+            "while [ $SECONDS -lt $end ]; do "
+            f"if (exec 3<>/dev/tcp/127.0.0.1/{port}) 2>/dev/null; then echo open; exit 0; fi; "
+            "sleep 0.5; done; echo timeout; exit 1"
+        )
+        return self.exec(f"bash -c {shlex.quote(script)}", None, timeout)
+
     def wait(self, pid: int, seconds: int, timeout: int):
         """等进程退出，最多 seconds 秒；返回 exited 或 timeout。"""
         if self.host.is_windows:
