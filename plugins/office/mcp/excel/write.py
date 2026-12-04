@@ -91,6 +91,13 @@ def _fill_data_rows(
     worksheet, rows: list, data_columns: list, start_row: int, prototype_styles: dict,
     prototype_height, dict_rows: bool, as_text: bool, warnings: list,
 ) -> None:
+    if worksheet.max_row >= start_row and any(
+        value is not None
+        for value in _row_values(worksheet, start_row)
+    ):
+        warnings.append(
+            f"第 {start_row} 行起存在既有数据，已就地覆盖；保留旧数据请传 start_row 指到末尾之后，或用 clear_existing"
+        )
     for offset, row in enumerate(rows):
         row_index = start_row + offset
         if dict_rows:
@@ -249,6 +256,16 @@ def excel_write_range(args: dict) -> dict:
         raise common.ToolError(f"锚点格式不正确：{anchor}") from exc
 
     warnings = check_lossy(path, force_loss)
+    formulas = sum(
+        1
+        for row in rows
+        for value in row
+        if isinstance(value, str) and value.startswith("=")
+    )
+    if formulas and not as_text:
+        warnings.append(
+            f"写入 {formulas} 个公式；openpyxl 不计算公式，打开文件前缓存值仍为旧值"
+        )
     workbook = _open(path)
     try:
         worksheet = _resolve_sheet(workbook, selector)

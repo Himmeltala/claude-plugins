@@ -27,21 +27,21 @@ claude plugin install office@himmeltala-claude-plugins
 
 | 工具 | 用途 |
 | --- | --- |
-| `word_inspect` | 查看 docx 结构：样式、标题大纲、表格、节、页眉页脚、属性 |
+| `word_inspect` | 查看 docx 结构：样式、标题大纲（带段落序号）、表格、节、页眉页脚、属性 |
 | `word_create` | 新建 docx：封面、标题、段落、列表、表格、代码、图片、目录 |
 | `word_markdown` | Markdown 转 docx |
 | `word_fill_placeholders` | 替换正文、表格、页眉页脚中的占位符 |
 | `word_fill_table` | 按序号或表头定位表格，替换或追加数据行 |
-| `word_edit` | 编辑已有文档：替换文字、插入或删除段落、删除表格 |
+| `word_edit` | 编辑已有文档：替换文字、插入或删除段落（支持 `match=contains` 包含匹配）、删除表格 |
 | `word_insert_image` | 向已有文档追加图片与图注，文末或指定段落后 |
 | `word_extract_markdown` | 按文档顺序把正文抽取为 Markdown 文件 |
-| `excel_inspect` | 查看 xlsx 结构：sheet、维度、合并、列宽、样例行 |
-| `excel_read` | 按区域或表头读取数据，默认 5 行 |
+| `excel_inspect` | 查看 xlsx 结构：sheet、维度、合并、列宽、样例行与样例行样式 |
+| `excel_read` | 按区域或表头读取数据，默认 5 行；`include_formulas` 让公式单元格返回 `{formula, value}` |
 | `excel_create` | 新建工作簿，含表头样式、列宽、冻结、筛选、合并 |
 | `excel_write_rows` | 按模板表头写数据行，保留原型样式与行高 |
 | `excel_write_range` | 从锚点写二维数组，只写值 |
 | `excel_edit` | 编辑已有工作簿：增删改复制 sheet、插入或删除行列 |
-| `excel_export_csv` | 把 sheet 全量导出为 CSV 或 TSV |
+| `excel_export_csv` | 把 sheet 全量导出为 CSV 或 TSV；可选 `max_rows` 行数上限 |
 | `excel_import_csv` | 把 CSV 或 TSV 导入为新的 sheet，默认按文本保留前导零 |
 | `excel_format` | 给区域写字体、填充、数字格式、对齐、边框、列宽与行高 |
 | `excel_profile` | 统计行列数、空值、类型、distinct 与整行重复，只回计数；可设 `max_rows` 上限 |
@@ -83,5 +83,7 @@ mcp/
 - 读取默认取 3 到 5 条样本，全量读取需用户明确同意。
 - 覆盖已有文件前生成 `.bak`，写入采用同目录临时文件加原子替换。
 - 含形状、文本框或 VBA 的 xlsx 默认拒写；`force_loss` 才允许丢失。
+- `excel_write_rows` 从表头下一行开始写会就地覆盖既有数据，工具在 `warnings` 提示；追加须显式 `start_row`。
+- 写 `=` 开头的公式、导出/导入带 BOM 的 CSV、公式读回等场景都在 `warnings` 说明后果，由调用方决定。
 - 不支持 `.doc`、`.xls`、`.xlsm`、PPT、PDF。
 - 模板深度定制（清正文续写、自动编号、修订记录表、复杂页眉页脚）写专用脚本。

@@ -74,7 +74,7 @@ def _iter_all_paragraphs(doc):
                 yield from _iter_table_paragraphs(table)
 
 
-def replace_spans(paragraph, matches, value_for_match) -> int:
+def replace_spans(paragraph, matches, value_for_match, keep_breaks=False) -> int:
     runs = paragraph.runs
     if not runs:
         return 0
@@ -85,7 +85,16 @@ def replace_spans(paragraph, matches, value_for_match) -> int:
     for text in texts:
         offsets.append((position, position + len(text)))
         position += len(text)
+    # 被替换区间跨 run 边界时，该边界处 run 文本开头的换行是渲染产物；
+    # 替换后把它保留到新文本开头，避免占位符两端被合并成一行。
+    protected = []
+    if keep_breaks:
+        for match in matches:
+            for index, (left, right) in enumerate(offsets):
+                if match.start() < left < match.end() and texts[index].startswith("\n"):
+                    protected.append((match, left, index))
 
+    protected = {(match, left) for match, left, _ in protected} if keep_breaks else set()
     new_texts = list(texts)
     replaced = 0
     for match in reversed(matches):
@@ -105,6 +114,8 @@ def replace_spans(paragraph, matches, value_for_match) -> int:
                 )
             else:
                 new_texts[index] = new_texts[index][:local_start] + new_texts[index][local_end:]
+            if (match, left) in protected:
+                new_texts[index] = "\n" + new_texts[index]
         replaced += 1
 
     for run, text in zip(runs, new_texts):

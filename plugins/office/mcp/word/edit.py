@@ -51,9 +51,12 @@ def _find_body_paragraph(doc, selector):
         return paragraphs[selector]
     if isinstance(selector, str):
         for paragraph in paragraphs:
-            if paragraph.text == selector:
+            if paragraph.text.strip() == selector.strip():
                 return paragraph
-        raise common.ToolError(f"找不到文本完全匹配的段落：{selector}")
+        raise common.ToolError(
+            f"找不到文本匹配的段落：{selector}；多行段落无法全文匹配时，传 match=contains 按包含匹配，"
+            "或改用段落序号"
+        )
     raise common.ToolError("selector 必须是段落序号或完整文本")
 
 
@@ -78,8 +81,33 @@ def _edit_replace(doc, args: dict) -> int:
     return changed
 
 
-def _edit_insert_paragraph(doc, args: dict) -> int:
+def _select_paragraph(doc, args: dict):
     selector = args.get("selector")
+    match = common.opt_str(args, "match", "exact")
+    if match not in ("exact", "contains"):
+        raise common.ToolError("match 只能是 exact 或 contains")
+    if isinstance(selector, int) and not isinstance(selector, bool):
+        return _find_body_paragraph(doc, selector)
+    if match == "contains":
+        if not isinstance(selector, str) or not selector.strip():
+            raise common.ToolError("match=contains 时 selector 必须是非空文本")
+        paragraphs = doc.paragraphs
+        hits = [
+            (index, paragraph)
+            for index, paragraph in enumerate(paragraphs)
+            if selector.strip() in paragraph.text
+        ]
+        if not hits:
+            raise common.ToolError(f"找不到包含该文本的段落：{selector}")
+        if len(hits) > 1:
+            raise common.ToolError(
+                f"包含该文本的段落有 {len(hits)} 个，请提供更长的文本，或改用段落序号"
+            )
+        return hits[0][1]
+    return _find_body_paragraph(doc, selector)
+
+
+def _edit_insert_paragraph(doc, args: dict) -> int:
     text = common.require_str(args, "text")
     position = common.opt_str(args, "position", "after")
     if position not in INSERT_POSITIONS:
@@ -87,7 +115,7 @@ def _edit_insert_paragraph(doc, args: dict) -> int:
     style = common.opt_str(args, "style")
     if style is not None and style not in [item.name for item in doc.styles]:
         raise common.ToolError(f"样式不存在：{style}")
-    paragraph = _find_body_paragraph(doc, selector)
+    paragraph = _select_paragraph(doc, args)
     created = paragraph.insert_paragraph_before(text, style=style)
     if position == "after":
         paragraph._p.addnext(created._p)
@@ -95,7 +123,7 @@ def _edit_insert_paragraph(doc, args: dict) -> int:
 
 
 def _edit_delete_paragraph(doc, args: dict) -> int:
-    paragraph = _find_body_paragraph(doc, args.get("selector"))
+    paragraph = _select_paragraph(doc, args)
     paragraph._p.getparent().remove(paragraph._p)
     return 1
 

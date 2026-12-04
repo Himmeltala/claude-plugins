@@ -45,6 +45,11 @@ def excel_export_csv(args: dict) -> dict:
     delimiter = _require_delimiter(args)
     data_only = common.opt_bool(args, "data_only", False)
     backup = common.opt_bool(args, "backup", True)
+    max_rows = args.get("max_rows")
+    if max_rows is not None:
+        max_rows = common.opt_int(args, "max_rows", 0)
+        if max_rows < 1:
+            raise common.ToolError("max_rows 必须是正整数")
 
     workbook = _open(path, data_only=data_only)
     try:
@@ -62,13 +67,19 @@ def excel_export_csv(args: dict) -> dict:
                 )
             else:
                 warnings.append(f"存在 {formulas} 个公式，CSV 按公式文本导出")
+        export_rows = worksheet.max_row
+        if max_rows is not None and worksheet.max_row > max_rows:
+            raise common.ToolError(
+                f"导出行数 {worksheet.max_row} 超过 max_rows={max_rows}，"
+                "请缩小范围或放大 max_rows"
+            )
 
         def writer(temp):
             with open(temp, "w", newline="", encoding=encoding) as stream:
                 csv_writer = csv.writer(stream, delimiter=delimiter)
                 for values in worksheet.iter_rows(
                     min_row=1,
-                    max_row=worksheet.max_row,
+                    max_row=export_rows,
                     min_col=1,
                     max_col=worksheet.max_column,
                     values_only=True,
@@ -80,7 +91,7 @@ def excel_export_csv(args: dict) -> dict:
             "path": str(path),
             "output": str(output),
             "sheet": worksheet.title,
-            "rows_written": worksheet.max_row,
+            "rows_written": export_rows,
             "columns": worksheet.max_column,
             "warnings": warnings,
         }
@@ -127,14 +138,22 @@ def excel_import_csv(args: dict) -> dict:
             "无法解码 CSV，请显式指定 encoding：" + "、".join(candidates)
         )
 
+    bom_warnings = []
+    if "\ufeff" in decoded:
+        decoded = decoded.lstrip("\ufeff")
+        bom_warnings.append(
+            f"文件开头含 BOM，已按 {used_encoding} 解码并剥离；"
+            "若内容乱码请显式指定 encoding"
+        )
+
     rows = list(csv.reader(io.StringIO(decoded), delimiter=delimiter))
     if not rows or not any(any(cell for cell in row) for row in rows):
         raise common.ToolError("CSV 为空")
     columns = max(len(row) for row in rows)
 
-    warnings = []
+    warnings = list(bom_warnings)
     if output.exists():
-        warnings = check_lossy(output, force_loss)
+        warnings.extend(check_lossy(output, force_loss))
         workbook = _open(output)
         if sheet_name in workbook.sheetnames:
             workbook.close()

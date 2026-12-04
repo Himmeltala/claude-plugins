@@ -37,6 +37,12 @@ description: 用 MCP 处理 Excel 工作簿：检查结构、读取样本、新�
 
 `excel_edit` 不能自动调整的合并区域与公式会写入 `warnings`，要原样报告。`excel_import_csv` 默认按文本写入，保留前导零。
 
+`excel_write_rows` 默认从表头下一行开始写，**会就地覆盖既有数据行**；工具会在 `warnings` 里提示覆盖。要追加到末尾，先 `excel_read` 或 `excel_profile` 看数据末行，再显式传 `start_row`。
+
+`excel_read` 传 `include_formulas: true`（需 `data_only: true`）时，公式单元格返回 `{formula, value}`，`value` 是缓存值，未计算过的公式可能为空；判断公式是否生效不要只看 `value`。`excel_write_range` 写 `=` 开头的字符串是写公式，openpyxl 不计算公式，工具会在 `warnings` 提示；需要刷新计算值用宿主侧的重算能力。
+
+`excel_inspect` 的 `sample_row_styles` 给出前几行每格的字体/填充/边框/对齐摘要，用来确认表头行与原型行；超出部分不会列出。
+
 ## 数据规则
 
 - 重复、空值、类型混杂只报告，不自行去重、合并或取第一条。

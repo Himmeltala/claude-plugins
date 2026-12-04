@@ -30,7 +30,9 @@ class TestWordInspect(unittest.TestCase):
             out = word.word_inspect({"path": str(path)})
 
             self.assertEqual(out["paragraph_count"], 2)
-            self.assertEqual(out["outline"], [{"level": 1, "text": "第一章"}])
+            self.assertEqual(
+                out["outline"], [{"index": 0, "level": 1, "text": "第一章"}]
+            )
             self.assertEqual(out["tables"][0]["rows"], 2)
             self.assertEqual(out["tables"][0]["columns"], 2)
             self.assertEqual(out["sections"][0]["header_text"], "页眉")
@@ -64,7 +66,11 @@ class TestWordCreate(unittest.TestCase):
 
             self.assertTrue(out.exists())
             insp = word.word_inspect({"path": str(out), "include_text": True})
-            self.assertEqual(insp["outline"][0], {"level": 1, "text": "第一章"})
+            self.assertEqual(
+                (insp["outline"][0]["level"], insp["outline"][0]["text"]),
+                (1, "第一章"),
+            )
+            self.assertIsInstance(insp["outline"][0]["index"], int)
             self.assertEqual(insp["tables"][0]["rows"], 2)
             self.assertEqual(insp["images"], 1)
             doc = Document(out)

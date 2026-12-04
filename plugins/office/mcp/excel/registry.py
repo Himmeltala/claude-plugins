@@ -52,6 +52,11 @@ TOOLS = {
                     "limit": {"type": "integer", "default": 5},
                     "offset": {"type": "integer", "default": 0},
                     "data_only": {"type": "boolean", "default": True},
+                    "include_formulas": {
+                        "type": "boolean",
+                        "default": False,
+                        "description": "公式单元格返回 {formula, value}，value 为缓存值；需要 data_only=true",
+                    },
                 },
                 "required": ["path", "sheet"],
             },
@@ -186,6 +191,10 @@ TOOLS = {
                     "encoding": {"type": "string", "default": "utf-8-sig"},
                     "delimiter": {"type": "string", "default": ","},
                     "data_only": {"type": "boolean", "default": False},
+                    "max_rows": {
+                        "type": "integer",
+                        "description": "导出行数上限，超出即报错；默认不限",
+                    },
                     "backup": {"type": "boolean", "default": True},
                 },
                 "required": ["path", "sheet", "output"],

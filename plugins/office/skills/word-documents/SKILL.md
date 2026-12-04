@@ -33,7 +33,7 @@ description: 用 MCP 生成或修改 Word 文档：检查结构、整篇生成�
 
 流程：先 `word_inspect` 看模板；按任务选写入工具；写完再 `word_inspect` 读回验证。
 
-`word_edit` 的替换按字面写入，正则模式也不展开反向引用；`selector` 为正文段落序号（从 0 开始）或完整文本。
+`word_edit` 的替换按字面写入，正则模式也不展开反向引用；`selector` 为正文段落序号（从 0 开始，可用 `word_inspect` 大纲里的 `index`）或段落文本。多行段落用全文匹配会失败时，传 `match: "contains"` 按包含匹配，命中多段会报错，此时改用段落序号。
 
 常用块类型见 `word_create`：`cover`、`heading`、`paragraph`、`list`、`table`、`code`、`image`、`page_break`、`toc`。标题不自动编号，需要编号时写进文本。
 

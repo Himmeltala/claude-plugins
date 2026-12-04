@@ -169,7 +169,13 @@ TOOLS = {
                     },
                     "selector": {
                         "oneOf": [{"type": "integer"}, {"type": "string"}],
-                        "description": "仅 insert_paragraph / delete_paragraph：段落序号（从 0 开始）或完整文本",
+                        "description": "仅 insert_paragraph / delete_paragraph：段落序号（从 0 开始）或段落文本",
+                    },
+                    "match": {
+                        "type": "string",
+                        "enum": ["exact", "contains"],
+                        "default": "exact",
+                        "description": "仅 insert_paragraph / delete_paragraph 的文本 selector：exact 为去首尾空白后全文匹配；contains 为包含匹配，命中多段时报错",
                     },
                     "position": {
                         "type": "string",

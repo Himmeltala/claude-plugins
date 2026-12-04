@@ -48,6 +48,7 @@ def word_extract_markdown(args: dict) -> dict:
     paragraphs = 0
     headings = 0
     tables = 0
+    ordered_count = 0
     for block in _iter_body_blocks(doc):
         if isinstance(block, Table):
             tables += 1
@@ -58,14 +59,18 @@ def word_extract_markdown(args: dict) -> dict:
         text = block.text.strip()
         style = block.style.name if block.style is not None else ""
         if style.startswith("Heading ") and style[8:].isdigit():
+            ordered_count = 0
             level = int(style[8:])
             headings += 1
             blocks.append("#" * level + " " + text)
         elif style == "List Bullet":
+            ordered_count = 0
             blocks.append("- " + text)
         elif style == "List Number":
-            blocks.append("1. " + text)
+            ordered_count += 1
+            blocks.append(f"{ordered_count}. " + text)
         else:
+            ordered_count = 0
             blocks.append(text)
 
     content = "\n\n".join(item for item in blocks if item != "") + "\n"

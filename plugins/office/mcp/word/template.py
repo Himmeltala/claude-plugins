@@ -29,7 +29,7 @@ def _replace_in_paragraph(paragraph, regex, values: dict, stats: dict) -> None:
         stats["replaced"] += 1
         return "" if values[key] is None else str(values[key])
 
-    replace_spans(paragraph, matches, value_for_match)
+    replace_spans(paragraph, matches, value_for_match, keep_breaks=True)
 
 
 def _remaining_placeholders(doc, regex) -> list:

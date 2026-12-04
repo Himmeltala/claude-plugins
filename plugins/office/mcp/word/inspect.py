@@ -12,12 +12,12 @@ def word_inspect(args: dict) -> dict:
     doc = _open(path)
     style_usage = {}
     outline = []
-    for paragraph in doc.paragraphs:
+    for index, paragraph in enumerate(doc.paragraphs):
         name = paragraph.style.name if paragraph.style is not None else ""
         style_usage[name] = style_usage.get(name, 0) + 1
         level = _heading_level(name)
         if level and paragraph.text.strip():
-            outline.append({"level": level, "text": paragraph.text})
+            outline.append({"index": index, "level": level, "text": paragraph.text})
 
     tables = []
     for index, table in enumerate(doc.tables):
