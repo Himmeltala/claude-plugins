@@ -1,4 +1,8 @@
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -102,6 +106,30 @@ public class DbCliTest {
         String cut = (String) Support.normalize(new SerialClob(longText.toCharArray()), 100);
         require(cut.startsWith("x") && cut.contains("已截断"), "CLOB 截断标记");
         require(Support.normalize(new SerialBlob(new byte[]{1, 2})).equals("AQI="), "BLOB 转 Base64");
+
+        // 时间格式统一：MySQL 给 2026-12-04T08:30，虚谷给 2026-12-04 08:30:00.0，统一成后者
+        require(Support.normalize(java.sql.Timestamp.valueOf("2026-12-04 08:30:00")).equals("2026-12-04 08:30:00"), "Timestamp 整秒");
+        require(Support.normalize(java.sql.Timestamp.valueOf("2026-12-04 08:30:00.123")).equals("2026-12-04 08:30:00.123"), "Timestamp 毫秒");
+        require(Support.normalize(java.sql.Timestamp.valueOf("2026-12-04 08:30:00.123456")).equals("2026-12-04 08:30:00.123456"), "Timestamp 微秒");
+        require(Support.normalize(java.sql.Date.valueOf("2026-12-04")).equals("2026-12-04"), "Date 只有日期");
+        require(Support.normalize(LocalDateTime.of(2026, 12, 4, 8, 30)).equals("2026-12-04 08:30:00"), "LocalDateTime");
+        require(Support.normalize(LocalTime.of(8, 30, 0, 500000000)).equals("08:30:00.500"), "LocalTime 毫秒");
+        require(Support.normalize(OffsetDateTime.of(2026, 12, 4, 8, 30, 0, 0, ZoneOffset.ofHours(8)))
+                .equals("2026-12-04 08:30:00+08:00"), "OffsetDateTime 带偏移");
+        require(Support.normalize(java.sql.Timestamp.valueOf("2026-12-04 08:30:00.999")).equals("2026-12-04 08:30:00.999"), "毫秒补零");
+
+        // 默认值归一化：MySQL 裸 NULL 表示无默认值，字面量 'NULL' 带引号
+        require(Support.nullDefault("NULL") == null, "裸 NULL 归空");
+        require(Support.nullDefault("null") == null, "大小写不敏感");
+        require(Support.nullDefault("'NULL'").equals("'NULL'"), "字面量默认保留");
+        require(Support.nullDefault("0").equals("0"), "数字默认保留");
+        require(Support.nullDefault(null) == null, "null 保持 null");
+        require(mysql.columnDefault("NULL") == null, "MySQL 方言归空");
+        require(xugu.columnDefault("NULL").equals("NULL"), "虚谷方言原样");
+
+        // list_tables 的 schema 补位
+        require(mysql.fallbackTableSchema(meta).equals("app"), "MySQL schema 补库名");
+        require(xugu.fallbackTableSchema(meta) == null, "虚谷不补位");
 
         // 语句解析
         require(DbCli.countStatements("SELECT 1") == 1, "单语句计数");

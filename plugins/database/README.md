@@ -31,6 +31,7 @@ claude plugin install database@himmeltala-claude-plugins
 - 结果超过 `maxRows` 时返回 `truncated: true`，按页继续取；`maxRows` 上限 5000，超出直接报错。`db_execute` 的 SELECT 结果同样受 `maxRows` 限制。
 - 虚谷 JDBC 必须带库名（`database`），只给 host/port 时提前报明确错误；`db_describe_table` 对小写表名会自动按大写重试并返回 `resolvedTable`，查不到时给 `note`。
 - `db_remove_connection` 默认只删内存；`persist: true` 连配置文件一起删。
+- 返回值归一化：时间统一 `yyyy-MM-dd HH:mm:ss[.fff]`（日期 `yyyy-MM-dd`），不受驱动原生格式影响；`describe` 里 MySQL 的裸 `"NULL"` 默认值归一为空；`list_tables` 在 MySQL 下用库名补 `schema`。
 - MySQL 默认 `sslMode=PREFERRED`，优先 TLS，服务器不支持时回退明文；强制 TLS 用 `sslMode=REQUIRED`。
 - 每次调用新建连接，只执行一条语句并自动提交；不跨调用保留事务，多语句原子操作不在本工具范围。
 - 启动时检查 `java`、`DbCli.jar` 与 JDBC 驱动；缺 `java` 或 jar 直接退出，缺驱动在 stderr 警告。

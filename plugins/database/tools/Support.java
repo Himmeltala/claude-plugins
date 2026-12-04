@@ -2,6 +2,11 @@ import java.math.BigDecimal;
 import java.sql.Clob;
 import java.sql.Blob;
 import java.sql.SQLXML;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -28,7 +33,20 @@ public final class Support {
 
     public static Object normalize(Object v, int lobLimit) {
         if (v == null) return null;
-        if (v instanceof java.sql.Timestamp || v instanceof java.sql.Date || v instanceof java.sql.Time) return v.toString();
+        if (v instanceof java.sql.Timestamp) return dateTimeText(((java.sql.Timestamp) v).toLocalDateTime());
+        if (v instanceof java.sql.Date) return ((java.sql.Date) v).toLocalDate().toString();
+        if (v instanceof java.sql.Time) return timeText(((java.sql.Time) v).toLocalTime());
+        if (v instanceof LocalDateTime) return dateTimeText((LocalDateTime) v);
+        if (v instanceof LocalDate) return v.toString();
+        if (v instanceof LocalTime) return timeText((LocalTime) v);
+        if (v instanceof OffsetDateTime) {
+            OffsetDateTime odt = (OffsetDateTime) v;
+            return dateTimeText(odt.toLocalDateTime()) + odt.getOffset().getId();
+        }
+        if (v instanceof ZonedDateTime) {
+            ZonedDateTime zdt = (ZonedDateTime) v;
+            return dateTimeText(zdt.toLocalDateTime()) + zdt.getOffset().getId();
+        }
         if (v instanceof byte[]) return Base64.getEncoder().encodeToString((byte[]) v);
         if (v instanceof BigDecimal) return bigDecimal((BigDecimal) v);
         if (v instanceof Number || v instanceof Boolean || v instanceof String) return v;
@@ -55,6 +73,32 @@ public final class Support {
             }
         }
         return String.valueOf(v);
+    }
+
+    /** 时间统一成 yyyy-MM-dd HH:mm:ss[.fff]，避免不同驱动给出 2026-12-04T08:30 与 2026-12-04 08:30:00.0 两种格式。 */
+    public static String dateTimeText(LocalDateTime dt) {
+        return dt.toLocalDate() + " " + two(dt.getHour()) + ":" + two(dt.getMinute()) + ":" + two(dt.getSecond())
+                + fraction(dt.getNano());
+    }
+
+    public static String timeText(LocalTime t) {
+        return two(t.getHour()) + ":" + two(t.getMinute()) + ":" + two(t.getSecond()) + fraction(t.getNano());
+    }
+
+    static String fraction(int nanos) {
+        if (nanos == 0) return "";
+        if (nanos % 1000000 == 0) return String.format(".%03d", nanos / 1000000);
+        if (nanos % 1000 == 0) return String.format(".%06d", nanos / 1000);
+        return String.format(".%09d", nanos);
+    }
+
+    static String two(int n) {
+        return n < 10 ? "0" + n : String.valueOf(n);
+    }
+
+    /** MySQL 元数据把"无默认值"报成裸 NULL 字符串，字面量 'NULL' 则带引号。 */
+    public static String nullDefault(String value) {
+        return value != null && "NULL".equalsIgnoreCase(value.trim()) ? null : value;
     }
 
     /**

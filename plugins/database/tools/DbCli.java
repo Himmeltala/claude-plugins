@@ -84,7 +84,8 @@ public class DbCli {
                 new String[]{"TABLE", "VIEW"})) {
             while (rs.next()) {
                 Map<String, Object> m = new LinkedHashMap<>();
-                m.put("schema", rs.getString("TABLE_SCHEM"));
+                String schema = rs.getString("TABLE_SCHEM");
+                m.put("schema", schema != null ? schema : dialect.fallbackTableSchema(req));
                 m.put("name", rs.getString("TABLE_NAME"));
                 m.put("type", rs.getString("TABLE_TYPE"));
                 rows.add(m);
@@ -104,7 +105,7 @@ public class DbCli {
         List<Object> rows = new ArrayList<>();
         String resolved = table;
         for (String candidate : dialect.tableCandidates(table)) {
-            rows = describe(conn, catalog, schema, candidate);
+            rows = describe(conn, catalog, schema, candidate, dialect);
             if (!rows.isEmpty()) {
                 resolved = candidate;
                 break;
@@ -120,7 +121,7 @@ public class DbCli {
         }
     }
 
-    static List<Object> describe(Connection conn, String catalog, String schema, String table) throws SQLException {
+    static List<Object> describe(Connection conn, String catalog, String schema, String table, Dialect dialect) throws SQLException {
         List<Object> rows = new ArrayList<>();
         try (ResultSet rs = conn.getMetaData().getColumns(catalog, schema, table, "%")) {
             while (rs.next()) {
@@ -129,7 +130,7 @@ public class DbCli {
                 m.put("type", rs.getString("TYPE_NAME"));
                 m.put("size", rs.getInt("COLUMN_SIZE"));
                 m.put("nullable", rs.getInt("NULLABLE") == DatabaseMetaData.columnNullable);
-                m.put("default", rs.getString("COLUMN_DEF"));
+                m.put("default", dialect.columnDefault(rs.getString("COLUMN_DEF")));
                 rows.add(m);
             }
         }

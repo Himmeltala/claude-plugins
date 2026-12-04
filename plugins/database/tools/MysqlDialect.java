@@ -74,6 +74,16 @@ public class MysqlDialect implements Dialect {
     }
 
     @Override
+    public String columnDefault(String raw) {
+        return Support.nullDefault(raw);
+    }
+
+    @Override
+    public String fallbackTableSchema(Map<String, Object> req) {
+        return catalog(req);
+    }
+
+    @Override
     public Set<String> writeKeywords() {
         // MySQL 特有的写入/状态变更语句：REPLACE INTO、OPTIMIZE TABLE、LOAD DATA、KILL 等。
         return Dialect.union(BASE_WRITE_KEYWORDS,

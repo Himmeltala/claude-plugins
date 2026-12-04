@@ -48,6 +48,7 @@ MCP 服务名 `db`，工具前缀 `db_`。连接信息随调用传，不依赖�
 5. 大表查询带 `WHERE` 与 `maxRows`，不要全表拉取
 6. 返回 `truncated: true` 表示还有未取完的行，按 `maxRows` 分页继续；`maxRows` 上限 5000
 7. LOB 列默认最多返回 100000 字符/字节，超出有截断标记；需要更多用 `maxLobChars`
+8. 返回的时间是 `yyyy-MM-dd HH:mm:ss[.fff]`、日期是 `yyyy-MM-dd`，两个库格式一致，可直接比较或入库
 
 ## 只读与安全边界
 

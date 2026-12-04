@@ -78,6 +78,16 @@ public interface Dialect {
 
     List<String> listSchemas(Connection conn) throws SQLException;
 
+    /** 列默认值原样返回即可；MySQL 需要把裸 "NULL" 归成空。 */
+    default String columnDefault(String raw) {
+        return raw;
+    }
+
+    /** list_tables 里 TABLE_SCHEM 为空时的补位值。 */
+    default String fallbackTableSchema(Map<String, Object> req) {
+        return null;
+    }
+
     default Set<String> queryFirstKeywords() {
         return BASE_QUERY_KEYWORDS;
     }
