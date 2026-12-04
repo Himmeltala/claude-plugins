@@ -6,7 +6,7 @@
 
 | 组件 | 类型 | 作用 |
 |---|---|---|
-| `comment-trimming` | 技能 | 代码内部注释的写法与裁剪：默认不写、只讲本段代码、一行最多两行、编辑文件时整文件顺手清干净 |
+| `comment-trimming` | 技能 | 代码内部注释的写法与裁剪：默认不写、只讲本段代码、行内注释一行最多两行、方法文档注释按常规结构、编辑文件时整文件顺手清干净 |
 | `header-comment` | 技能 | 文件头与类头：全语言共用六字段（Author、Date、LastEditors、LastEditTime、FilePath、Description），注释符号随语言变 |
 
 ## 安装
