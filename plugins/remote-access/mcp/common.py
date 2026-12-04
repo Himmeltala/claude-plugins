@@ -26,6 +26,8 @@ OUTPUT_LIMIT = 65536
 DEFAULT_TIMEOUT = 30
 DEFAULT_TRANSFER_TIMEOUT = 300
 MAX_TIMEOUT = 600
+# 传输单独放宽：设备网络差时百兆级安装包可能超过 10 分钟
+MAX_TRANSFER_TIMEOUT = 3600
 ENV_PATTERN = re.compile(r"^\$\{ENV:([A-Za-z_][A-Za-z0-9_]*)\}$")
 ANSI_PATTERN = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 

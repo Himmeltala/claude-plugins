@@ -136,7 +136,7 @@ def tool_remote_upload(args: dict):
     remote = common.require_str(args, "remote")
     overwrite = common.opt_bool(args, "overwrite", False)
     create_dirs = common.opt_bool(args, "create_dirs", True)
-    timeout = common.opt_int(args, "timeout", common.DEFAULT_TRANSFER_TIMEOUT, 1, common.MAX_TIMEOUT)
+    timeout = common.opt_int(args, "timeout", common.DEFAULT_TRANSFER_TIMEOUT, 1, common.MAX_TRANSFER_TIMEOUT)
     guard_timeout = check_timeout(timeout)
     if_changed = common.opt_bool(args, "if_changed", False)
     backup = common.opt_bool(args, "backup", False)
@@ -228,7 +228,7 @@ def tool_remote_download(args: dict):
     if local.exists() and not overwrite:
         raise ToolError(f"本地文件已存在：{local}；需要覆盖请传 overwrite=true")
     local.parent.mkdir(parents=True, exist_ok=True)
-    timeout = common.opt_int(args, "timeout", common.DEFAULT_TRANSFER_TIMEOUT, 1, common.MAX_TIMEOUT)
+    timeout = common.opt_int(args, "timeout", common.DEFAULT_TRANSFER_TIMEOUT, 1, common.MAX_TRANSFER_TIMEOUT)
     temp = local.parent / f".{local.name}.remote-tmp{os.getpid()}"
     scp_error = None
     try:
@@ -489,7 +489,7 @@ TOOLS = {
                     "if_changed": {"type": "boolean", "description": "内容相同则跳过上传；不同则覆盖。仅 SSH 单文件"},
                     "backup": {"type": "boolean", "description": "覆盖前把远端原文件备份为 <文件名>.bak_时间戳；仅 Linux SSH"},
                     "create_dirs": {"type": "boolean", "description": "父目录不存在时自动创建，默认 true"},
-                    "timeout": {"type": "integer", "minimum": 1, "maximum": 600, "description": "默认 300 秒"},
+                    "timeout": {"type": "integer", "minimum": 1, "maximum": 3600, "description": "默认 300 秒，大文件可放宽到 3600 秒"},
                 },
                 "required": ["alias", "local", "remote"],
             },
@@ -507,7 +507,7 @@ TOOLS = {
                     "remote": {"type": "string", "description": "远端文件路径"},
                     "local": {"type": "string", "description": "本地保存路径"},
                     "overwrite": {"type": "boolean", "description": "本地已存在时是否覆盖，默认 false"},
-                    "timeout": {"type": "integer", "minimum": 1, "maximum": 600, "description": "默认 300 秒"},
+                    "timeout": {"type": "integer", "minimum": 1, "maximum": 3600, "description": "默认 300 秒，大文件可放宽到 3600 秒"},
                 },
                 "required": ["alias", "remote", "local"],
             },
