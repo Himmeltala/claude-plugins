@@ -53,9 +53,9 @@ MCP 服务名 `db`，工具前缀 `db_`。连接信息随调用传，不依赖�
 ## 只读与安全边界
 
 - `db_query` 在 SQL 预检层拦截写语句（INSERT/UPDATE/DELETE/DDL 及 `SELECT INTO` 等），放进 `db_query` 会直接报错，不会执行。
-- 虚谷驱动的 `setReadOnly(true)` 不生效，`readOnlyEnforced` 会是 false；**不要**把这个字段当作安全保证，真正的拦截是预检。历史上虚谷会先执行语句再抛空指针，写操作真的会落库。
+- 返回 `writeGuard`：`sqlPrecheck` 恒为 true，拦截发生在 SQL 预检层；`driverReadOnly` 反映驱动是否确认只读（MySQL true、虚谷 false）。**不要**只依赖 `driverReadOnly`，虚谷历史上会先执行语句再抛空指针，写操作真的会落库。
 - `db_execute` 一次只接受一条语句；多条会被拒绝，因为驱动会先部分执行再报错。
-- `db_execute` 执行 DDL 时 `updateCount` 常为 -1，此时用 `db_list_tables` / `db_describe_table` 复核，不要直接认为失败。
+- `db_execute` 返回 `statement`：`ddl`/`control` 的 `updateCount` 是 null（驱动报 0 或 -1，已统一），用 `db_list_tables` / `db_describe_table` 复核，不要当作失败；`dml` 的 `updateCount` 是真实行数，0 表示没有匹配行。
 - 查不到表结构先确认大小写：虚谷对象名默认大写，工具会自动按大写重试并返回 `resolvedTable`；仍为空再看 `note`。
 
 ## 安全

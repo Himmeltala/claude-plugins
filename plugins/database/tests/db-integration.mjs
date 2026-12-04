@@ -106,7 +106,8 @@ try {
 
   const single = await call(server, 'db_query', { sql: selectOne })
   require(single.rows.length === 1, '单行查询结果不符')
-  require(typeof single.readOnlyEnforced === 'boolean', '缺少 readOnlyEnforced')
+  require(single.writeGuard && single.writeGuard.sqlPrecheck === true, '缺少 writeGuard.sqlPrecheck')
+  require(typeof single.writeGuard.driverReadOnly === 'boolean', '缺少 writeGuard.driverReadOnly')
 
   const limited = await call(server, 'db_query', { sql: selectThree, maxRows: 1 })
   require(limited.rowCount === 1, 'maxRows 未生效')

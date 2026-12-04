@@ -17,6 +17,15 @@ import java.util.*;
 public class DbCli {
     static final int MAX_ROWS_LIMIT = 5000;
 
+    /** 不返回影响行数的语句类型：MySQL 报 0、虚谷报 -1，统一为 null。 */
+    static final Set<String> DDL_KEYWORDS = new HashSet<>(Arrays.asList(
+            "CREATE", "DROP", "ALTER", "TRUNCATE", "RENAME", "COMMENT", "GRANT", "REVOKE",
+            "ANALYZE", "OPTIMIZE", "VACUUM", "REINDEX"));
+    /** 会话/管理类语句，同样没有"影响行数"的概念。 */
+    static final Set<String> CONTROL_KEYWORDS = new HashSet<>(Arrays.asList(
+            "SET", "USE", "LOCK", "UNLOCK", "COMMIT", "ROLLBACK", "SAVEPOINT", "BEGIN", "START",
+            "CALL", "EXEC", "EXECUTE", "KILL", "SHUTDOWN", "INSTALL", "UNINSTALL", "FLUSH"));
+
     public static void main(String[] args) throws Exception {
         String input = new String(System.in.readAllBytes(), "UTF-8");
         Map<String, Object> out = new LinkedHashMap<>();
@@ -149,16 +158,17 @@ public class DbCli {
                     + (queryOnly ? "（db_query 只接受单条只读查询）" : "（多语句原子操作不在本工具范围）"));
         }
         if (queryOnly) checkReadOnly(body, dialect);
-        boolean enforced = false;
         if (queryOnly) {
+            boolean driverReadOnly = false;
             try {
                 conn.setReadOnly(true);
-                enforced = conn.isReadOnly();
+                driverReadOnly = conn.isReadOnly();
             } catch (SQLException ignored) {}
-            out.put("readOnlyEnforced", enforced);
-            out.put("readOnlyNote", enforced
-                    ? "驱动已确认只读模式"
-                    : "驱动未确认只读模式，写入拦截由 SQL 预检负责；不要依赖数据库端只读");
+            // 固定两个字段：SQL 预检始终生效；驱动只读因方言而异（MySQL 支持，虚谷不支持）。
+            Map<String, Object> guard = new LinkedHashMap<>();
+            guard.put("sqlPrecheck", true);
+            guard.put("driverReadOnly", driverReadOnly);
+            out.put("writeGuard", guard);
         }
         List<Object> params = (List<Object>) req.get("params");
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -184,10 +194,14 @@ public class DbCli {
                     writeResultSet(rs, req, out);
                 }
             } else {
-                int updateCount = ps.getUpdateCount();
-                out.put("updateCount", updateCount);
-                if (updateCount < 0) {
-                    out.put("updateCountNote", "驱动未返回影响行数（DDL 常见）；语句已被数据库接受，可用 db_list_tables / db_describe_table 复核");
+                String statementType = statementType(sql);
+                out.put("statement", statementType);
+                if ("dml".equals(statementType)) {
+                    out.put("updateCount", ps.getUpdateCount());
+                } else {
+                    out.put("updateCount", null);
+                    out.put("note", "该语句没有影响行数（MySQL 报 0、虚谷报 -1，此处统一为 null）；"
+                            + "语句已被数据库接受，可用 db_list_tables / db_describe_table 复核");
                 }
             }
             List<Object> warnings = new ArrayList<>();
@@ -296,6 +310,16 @@ public class DbCli {
             throw new IllegalArgumentException("db_query 拒绝写操作：检测到关键字 " + t + "。"
                     + "虚谷等驱动会先执行语句再报错，可能已改动数据；请改用 db_execute，并先确认影响范围");
         }
+    }
+
+    /** 按首关键字分 ddl / control / dml：前两类在各驱动下可能是 0 或 -1，没有统一含义。 */
+    static String statementType(String sql) {
+        List<String> toks = tokens(sql);
+        if (toks.isEmpty()) return "dml";
+        String first = toks.get(0);
+        if (DDL_KEYWORDS.contains(first)) return "ddl";
+        if (CONTROL_KEYWORDS.contains(first)) return "control";
+        return "dml";
     }
 
     static List<String> sorted(Set<String> set) {

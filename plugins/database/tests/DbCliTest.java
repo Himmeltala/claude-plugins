@@ -139,6 +139,20 @@ public class DbCliTest {
         require(DbCli.countStatements("SELECT 1 -- ;\n") == 1, "注释中的分号不算多语句");
         require(DbCli.normalizeSql("  SELECT 1 ;  ").equals("SELECT 1"), "normalizeSql 去结尾分号");
 
+        // 语句类型：DDL/control 的影响行数在各驱动下不一致，统一为 null
+        require(DbCli.statementType("CREATE TABLE t (a int)").equals("ddl"), "CREATE 归 DDL");
+        require(DbCli.statementType("drop table t").equals("ddl"), "DROP 归 DDL");
+        require(DbCli.statementType("TRUNCATE TABLE t").equals("ddl"), "TRUNCATE 归 DDL");
+        require(DbCli.statementType("SET autocommit = 0").equals("control"), "SET 归 control");
+        require(DbCli.statementType("COMMIT").equals("control"), "COMMIT 归 control");
+        require(DbCli.statementType("CALL p()").equals("control"), "CALL 归 control");
+        require(DbCli.statementType("INSERT INTO t VALUES (1)").equals("dml"), "INSERT 归 DML");
+        require(DbCli.statementType("UPDATE t SET a = 1").equals("dml"), "UPDATE 归 DML");
+        require(DbCli.statementType("DELETE FROM t").equals("dml"), "DELETE 归 DML");
+        require(DbCli.statementType("REPLACE INTO t VALUES (1)").equals("dml"), "REPLACE 归 DML");
+        require(DbCli.statementType("MERGE INTO t USING s ON (t.id = s.id) WHEN MATCHED THEN UPDATE SET t.a = s.a").equals("dml"), "MERGE 归 DML");
+        require(DbCli.statementType("SELECT 'DROP TABLE t'").equals("dml"), "字面量里的关键字不算 DDL");
+
         // 只读预检：放行
         for (String sql : new String[]{
                 "SELECT * FROM t", "select 1", "WITH x AS (SELECT 1) SELECT * FROM x",
