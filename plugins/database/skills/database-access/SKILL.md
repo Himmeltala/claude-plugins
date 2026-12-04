@@ -17,6 +17,8 @@ MCP 服务名 `db`，工具前缀 `db_`。连接信息随调用传，不依赖�
 - `url`：完整 JDBC URL，优先于 host/port
 - `passwordEnv`：从环境变量读密码，避免明文进对话
 
+虚谷必须给 `database`（库名），只给 host/port 会直接报错：虚谷 JDBC 不接受无库名的 URL。
+
 三种用法：
 
 1. 每次调用直接带库信息，什么都不用准备。
@@ -29,12 +31,12 @@ MCP 服务名 `db`，工具前缀 `db_`。连接信息随调用传，不依赖�
 |---|---|
 | `db_list_connections` | 列出连接（不含密码） |
 | `db_add_connection` | 注册连接；`persist: true` 写入配置文件 |
-| `db_remove_connection` | 移除内存中的连接 |
+| `db_remove_connection` | 移除内存中的连接；`persist: true` 连配置文件一起删 |
 | `db_ping` | 测连接、看产品与版本 |
-| `db_query` | 只执行返回结果集的语句（SELECT、SHOW、EXPLAIN 等），默认最多 200 行 |
-| `db_execute` | DDL/DML，单条语句自动提交；SELECT 也返回结果集，同样受 `maxRows` 限制 |
-| `db_list_tables` | 表与视图 |
-| `db_describe_table` | 字段、类型、长度、可空、默认值 |
+| `db_query` | 只读查询（SELECT/WITH/SHOW/EXPLAIN 等），写语句在执行前被拒；默认最多 200 行 |
+| `db_execute` | 单条 DDL/DML，自动提交；SELECT 也返回结果集，同样受 `maxRows` 限制 |
+| `db_list_tables` | 表与视图，附 `count` |
+| `db_describe_table` | 字段、类型、长度、可空、默认值；查不到时给 `note` |
 | `db_list_schemas` | schema 列表；MySQL 返回库名 |
 
 ## 使用顺序
@@ -45,9 +47,15 @@ MCP 服务名 `db`，工具前缀 `db_`。连接信息随调用传，不依赖�
 4. 写操作前先 `SELECT` 确认影响范围；`db_execute` 执行 DDL/DML
 5. 大表查询带 `WHERE` 与 `maxRows`，不要全表拉取
 6. 返回 `truncated: true` 表示还有未取完的行，按 `maxRows` 分页继续；`maxRows` 上限 5000
-7. `readOnlyEnforced: false` 表示驱动未确认只读设置，此时只靠 `executeQuery` 拦截写入
+7. LOB 列默认最多返回 100000 字符/字节，超出有截断标记；需要更多用 `maxLobChars`
 
-`db_query` 不接受 DML/DDL，写入统一走 `db_execute`。每次调用新建连接，只执行一条语句并自动提交；不跨调用保留事务，多语句原子操作不在本工具范围。
+## 只读与安全边界
+
+- `db_query` 在 SQL 预检层拦截写语句（INSERT/UPDATE/DELETE/DDL 及 `SELECT INTO` 等），放进 `db_query` 会直接报错，不会执行。
+- 虚谷驱动的 `setReadOnly(true)` 不生效，`readOnlyEnforced` 会是 false；**不要**把这个字段当作安全保证，真正的拦截是预检。历史上虚谷会先执行语句再抛空指针，写操作真的会落库。
+- `db_execute` 一次只接受一条语句；多条会被拒绝，因为驱动会先部分执行再报错。
+- `db_execute` 执行 DDL 时 `updateCount` 常为 -1，此时用 `db_list_tables` / `db_describe_table` 复核，不要直接认为失败。
+- 查不到表结构先确认大小写：虚谷对象名默认大写，工具会自动按大写重试并返回 `resolvedTable`；仍为空再看 `note`。
 
 ## 安全
 

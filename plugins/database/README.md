@@ -24,9 +24,13 @@ claude plugin install database@himmeltala-claude-plugins
 
 ## 行为
 
-- `db_query` 只执行返回结果集的语句（SELECT、SHOW、EXPLAIN 等）；DML/DDL 用 `db_execute`。
+- `db_query` 只执行只读语句（`SELECT`、`WITH`、`VALUES`、`SHOW`、`EXPLAIN`、`DESC` 等），写语句在**执行前**被拒并提示改用 `db_execute`。虚谷驱动的 `setReadOnly(true)` 不生效（`readOnlyEnforced` 为 false），且驱动会先执行再报错，因此拦截放在 SQL 预检层；`SELECT … FOR UPDATE`、`SHOW CREATE TABLE` 放行。
+- `db_execute` 一次只执行一条语句；检测到多条（分号后还有内容）直接拒绝。驱动对多语句会先部分执行再报错，结果不可控。结尾多余分号不算多语句。
+- DDL 的影响行数常为 -1，此时返回 `updateCountNote` 提示用 `db_list_tables` / `db_describe_table` 复核；执行的 SQL 警告放进 `warnings`。
+- CLOB/NClob 转字符串、BLOB 转 Base64、SQLXML 与数组展开。单个 LOB 值默认最多 100000 字符/字节（`maxLobChars` 可调），超出追加截断标记。
 - 结果超过 `maxRows` 时返回 `truncated: true`，按页继续取；`maxRows` 上限 5000，超出直接报错。`db_execute` 的 SELECT 结果同样受 `maxRows` 限制。
-- `db_query` 返回 `readOnlyEnforced`；为 false 时驱动未确认只读设置，只靠 `executeQuery` 拦截写入。
+- 虚谷 JDBC 必须带库名（`database`），只给 host/port 时提前报明确错误；`db_describe_table` 对小写表名会自动按大写重试并返回 `resolvedTable`，查不到时给 `note`。
+- `db_remove_connection` 默认只删内存；`persist: true` 连配置文件一起删。
 - MySQL 默认 `sslMode=PREFERRED`，优先 TLS，服务器不支持时回退明文；强制 TLS 用 `sslMode=REQUIRED`。
 - 每次调用新建连接，只执行一条语句并自动提交；不跨调用保留事务，多语句原子操作不在本工具范围。
 - 启动时检查 `java`、`DbCli.jar` 与 JDBC 驱动；缺 `java` 或 jar 直接退出，缺驱动在 stderr 警告。
@@ -61,3 +65,5 @@ DB_TEST_TYPE=mysql DB_TEST_HOST=127.0.0.1 DB_TEST_PORT=3306 \
 DB_TEST_DATABASE=app DB_TEST_USER=user DB_TEST_PASSWORD=*** \
 node tests/db-integration.mjs
 ```
+
+虚谷示例：`DB_TEST_TYPE=xugu DB_TEST_DATABASE=<库名>`，端口默认 5138。

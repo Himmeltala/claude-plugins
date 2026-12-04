@@ -226,8 +226,15 @@ const tools = [
   },
   {
     name: 'db_remove_connection',
-    description: '移除本会话内存中注册的连接',
-    inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
+    description: '移除本会话内存中注册的连接；persist=true 同时从配置文件删除',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        persist: { type: 'boolean', description: '同时从配置文件删除该连接' },
+      },
+      required: ['name'],
+    },
   },
   {
     name: 'db_ping',
@@ -236,7 +243,7 @@ const tools = [
   },
   {
     name: 'db_query',
-    description: '执行查询 SQL，返回列名与行数据（默认最多 200 行）',
+    description: '执行只读查询（SELECT/WITH/SHOW/EXPLAIN 等），写语句在执行前被拦截并提示改用 db_execute；默认最多 200 行',
     inputSchema: {
       type: 'object',
       properties: {
@@ -244,13 +251,14 @@ const tools = [
         sql: { type: 'string' },
         params: { type: 'array' },
         maxRows: { type: 'number', description: '返回行数上限，默认 200，最大 5000' },
+        maxLobChars: { type: 'number', description: '单个 LOB 列返回的最大字符/字节数，默认 100000，超出截断' },
       },
       required: ['sql'],
     },
   },
   {
     name: 'db_execute',
-    description: '执行 DDL/DML，返回影响行数；SELECT 仍返回结果集',
+    description: '执行单条 DDL/DML，返回影响行数；SELECT 仍返回结果集。多语句会被拒绝，避免部分执行',
     inputSchema: {
       type: 'object',
       properties: {
@@ -258,6 +266,7 @@ const tools = [
         sql: { type: 'string' },
         params: { type: 'array' },
         maxRows: { type: 'number', description: 'SELECT 结果的返回行数上限，默认 200，最大 5000' },
+        maxLobChars: { type: 'number', description: '单个 LOB 列返回的最大字符/字节数，默认 100000，超出截断' },
       },
       required: ['sql'],
     },
@@ -296,13 +305,24 @@ async function runTool(name, args, requestKey) {
     const { name: connName, persist, ...cfg } = args
     if (!connName) throw new Error('缺少 name')
     if (!cfg.host && !cfg.url) throw new Error('缺少 host 或 url')
-    runtimeConns.set(connName, cfg)
-    if (!persist) {
-      return { ok: true, name: connName, scope: 'memory', note: '仅当前 MCP 进程有效，会话重启后需重新注册；persist=true 可写入配置文件' }
+    if (cfg.type === 'xugu' && !cfg.database && !cfg.url) {
+      throw new Error('虚谷连接必须给 database（库名），只给 host/port 时驱动会报 E50015')
     }
     const file = configFile()
-    const saved = { ...(fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}), [connName]: cfg }
-    persistConnections(saved)
+    const fileConns = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
+    const replacedFile = Boolean(fileConns[connName])
+    runtimeConns.set(connName, cfg)
+    if (!persist) {
+      return {
+        ok: true,
+        name: connName,
+        scope: 'memory',
+        note: replacedFile
+          ? '已覆盖同名文件连接的内存版本，配置文件未改动；persist=true 才会写盘'
+          : '仅当前 MCP 进程有效，会话重启后需重新注册；persist=true 可写入配置文件',
+      }
+    }
+    persistConnections({ ...fileConns, [connName]: cfg })
     return {
       ok: true,
       name: connName,
@@ -312,8 +332,22 @@ async function runTool(name, args, requestKey) {
     }
   }
   if (name === 'db_remove_connection') {
-    if (!runtimeConns.delete(args.name)) throw new Error('内存中没有该连接：' + args.name)
-    return { ok: true, name: args.name }
+    const file = configFile()
+    const fileConns = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
+    const removedMemory = runtimeConns.delete(args.name)
+    let removedFile = false
+    if (args.persist && Object.prototype.hasOwnProperty.call(fileConns, args.name)) {
+      delete fileConns[args.name]
+      persistConnections(fileConns)
+      removedFile = true
+    }
+    if (!removedMemory && !removedFile) {
+      const where = Object.prototype.hasOwnProperty.call(fileConns, args.name)
+        ? '配置文件中有该连接，加 persist=true 可一并删除'
+        : '内存与配置文件中都没有该连接'
+      throw new Error('未移除：' + args.name + '；' + where)
+    }
+    return { ok: true, name: args.name, removedMemory, removedFile }
   }
   if (name === 'db_ping') return call('ping', args, requestKey)
   if (name === 'db_query') return call('query', { ...args, maxRows: args.maxRows || 200 }, requestKey)

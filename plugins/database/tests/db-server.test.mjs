@@ -71,8 +71,9 @@ test('initialize reports plugin version and tools list', async () => {
       jsonrpc: '2.0', id: 1, method: 'initialize',
       params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '0' } },
     })
+    const manifest = JSON.parse(fs.readFileSync(path.join(HERE, '..', '.claude-plugin', 'plugin.json'), 'utf8'))
     assert.equal(init.result.serverInfo.name, 'db')
-    assert.equal(init.result.serverInfo.version, '0.2.5')
+    assert.equal(init.result.serverInfo.version, manifest.version)
 
     const listing = await server.request({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
     assert.deepEqual(listing.result.tools.map((tool) => tool.name).sort(), TOOL_NAMES)
@@ -209,6 +210,51 @@ test('db_add_connection persist writes config file', async () => {
   } finally {
     close(server)
     fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('db_remove_connection reports why nothing was removed', async () => {
+  const server = startServer()
+  try {
+    let response = await callTool(server, 'db_remove_connection', { name: 'nope' })
+    assert.equal(response.result.isError, true)
+    assert.match(textOf(response), /未移除/)
+
+    await callTool(server, 'db_add_connection', { name: 'dev', host: '127.0.0.1' })
+    response = await callTool(server, 'db_remove_connection', { name: 'dev' })
+    const payload = payloadOf(response)
+    assert.equal(payload.removedMemory, true)
+    assert.equal(payload.removedFile, false)
+  } finally {
+    close(server)
+  }
+})
+
+test('db_remove_connection persist also deletes file entry', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'db-conf-'))
+  const file = path.join(dir, 'connections.json')
+  const server = startServer({ DB_CONFIG_FILE: file })
+  try {
+    await callTool(server, 'db_add_connection', { name: 'saved', host: '127.0.0.1', persist: true })
+    const response = await callTool(server, 'db_remove_connection', { name: 'saved', persist: true })
+    const payload = payloadOf(response)
+    assert.equal(payload.removedMemory, true)
+    assert.equal(payload.removedFile, true)
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), {})
+  } finally {
+    close(server)
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('db_add_connection rejects xugu without database', async () => {
+  const server = startServer()
+  try {
+    const response = await callTool(server, 'db_add_connection', { name: 'xg', type: 'xugu', host: '127.0.0.1' })
+    assert.equal(response.result.isError, true)
+    assert.match(textOf(response), /database/)
+  } finally {
+    close(server)
   }
 })
 

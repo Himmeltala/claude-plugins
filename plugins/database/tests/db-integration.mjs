@@ -114,6 +114,9 @@ try {
 
   await expectError(server, 'db_query', { sql: selectThree, maxRows: 6000 }, /maxRows 上限/)
   await expectError(server, 'db_describe_table', {}, /table 不能为空/)
+  await expectError(server, 'db_query', { sql: 'INSERT INTO no_such_table (id) VALUES (1)' }, /db_query 只执行查询语句/)
+  await expectError(server, 'db_query', { sql: 'DELETE FROM no_such_table' }, /db_query 只执行查询语句/)
+  await expectError(server, 'db_execute', { sql: 'SELECT 1 FROM DUAL; SELECT 2 FROM DUAL' }, /一次只执行一条语句/)
 
   const schemas = await call(server, 'db_list_schemas', {})
   require(Array.isArray(schemas.schemas), 'schema 列表格式不符')
