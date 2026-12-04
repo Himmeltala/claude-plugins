@@ -7,69 +7,36 @@ import java.util.*;
  * 数据库命令桥：从标准输入读 JSON 请求，用 JDBC 执行，向标准输出写 JSON。
  *
  * <p>支持 MySQL 与虚谷，密码仅经标准输入传递，不出现在命令行参数。
+ * 方言差异（URL、元数据语义、大小写、SQL 预检关键字）由 {@link Dialect} 承载，
+ * 本类只负责协议、执行与结果输出。
  *
  * @author zhengrenfu
  * @since 2026-11-27
- * @version 0.3.0
+ * @version 0.3.1
  */
 public class DbCli {
     static final int MAX_ROWS_LIMIT = 5000;
-    /** 单次返回的 LOB 字符/字节上限，超出截断并标记。 */
-    static final int MAX_LOB_CHARS = 100000;
-    /** maxLobChars 的硬上限，避免一次把超大对象整个读进内存。 */
-    static final int MAX_LOB_LIMIT = 1000000;
-
-    /** db_query 允许的首关键字：元数据类语句直接放行，不做写操作扫描。 */
-    static final Set<String> META_KEYWORDS = new HashSet<>(Arrays.asList("SHOW", "EXPLAIN", "DESC", "DESCRIBE"));
-    /** db_query 允许的首关键字：需再做写操作扫描。 */
-    static final Set<String> READ_KEYWORDS = new HashSet<>(Arrays.asList("SELECT", "WITH", "VALUES", "TABLE"));
-    /** 出现在查询里就说明不是只读语句的关键字。 */
-    static final Set<String> WRITE_KEYWORDS = new HashSet<>(Arrays.asList(
-            "INSERT", "UPDATE", "DELETE", "MERGE", "UPSERT", "REPLACE", "TRUNCATE",
-            "DROP", "ALTER", "CREATE", "RENAME", "GRANT", "REVOKE",
-            "COMMIT", "ROLLBACK", "SAVEPOINT", "LOCK", "UNLOCK",
-            "CALL", "EXEC", "EXECUTE", "SET", "INTO", "ANALYZE", "OPTIMIZE", "VACUUM"));
-
-    static String buildUrl(Map<String, Object> req) {
-        String url = str(req.get("url"), null);
-        if (url != null) return url;
-        String type = str(req.get("type"), "mysql");
-        String database = str(req.get("database"), "");
-        if ("xugu".equalsIgnoreCase(type)) {
-            if (database.trim().isEmpty()) {
-                throw new IllegalArgumentException("虚谷 JDBC 必须指定 database（库名），例如 RUNNET_ADMIN；"
-                        + "只给 host/port 时驱动会报 E50015。可先用已知库名连上，再用 db_list_schemas 查看其他 schema");
-            }
-            return "jdbc:xugu://" + str(req.get("host"), "127.0.0.1") + ":" + str(req.get("port"), "5138")
-                    + "/" + database + "?char_set=utf8";
-        }
-        return "jdbc:mysql://" + str(req.get("host"), "127.0.0.1") + ":" + str(req.get("port"), "3306")
-                + "/" + database
-                + "?sslMode=PREFERRED&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8";
-    }
 
     public static void main(String[] args) throws Exception {
         String input = new String(System.in.readAllBytes(), "UTF-8");
         Map<String, Object> out = new LinkedHashMap<>();
         try {
             Map<String, Object> req = (Map<String, Object>) Json.parse(input);
-            try {
-                Class.forName("com.mysql.cj.jdbc.Driver");
-            } catch (Throwable ignored) {}
-            try {
-                Class.forName("com.xugu.cloudjdbc.Driver");
-            } catch (Throwable ignored) {}
-
-            String type = str(req.get("type"), "mysql");
-            String url = buildUrl(req);
-            String user = str(req.get("user"), "");
-            String password = str(req.get("password"), "");
-            String action = str(req.get("action"), "");
+            String action = Support.str(req.get("action"), "");
+            Dialect dialect = Dialect.of(Support.str(req.get("type"), "mysql"));
+            for (String driver : dialect.driverClasses()) {
+                try {
+                    Class.forName(driver);
+                } catch (Throwable ignored) {}
+            }
+            String url = resolveUrl(req, dialect);
+            String user = Support.str(req.get("user"), "");
+            String password = Support.str(req.get("password"), "");
 
             try (Connection conn = DriverManager.getConnection(url, user, password)) {
                 conn.setAutoCommit(true);
                 out.put("ok", true);
-                out.put("type", type);
+                out.put("type", dialect.name());
                 switch (action) {
                     case "ping": {
                         out.put("valid", conn.isValid(5));
@@ -77,70 +44,20 @@ public class DbCli {
                         out.put("version", conn.getMetaData().getDatabaseProductVersion());
                         break;
                     }
-                    case "list_tables": {
-                        List<Object> rows = new ArrayList<>();
-                        String schema = str(req.get("schema"), null);
-                        String catalog = "mysql".equalsIgnoreCase(type) ? str(req.get("database"), null) : null;
-                        try (ResultSet rs = conn.getMetaData().getTables(catalog, schema, "%", new String[]{"TABLE", "VIEW"})) {
-                            while (rs.next()) {
-                                Map<String, Object> m = new LinkedHashMap<>();
-                                m.put("schema", rs.getString("TABLE_SCHEM"));
-                                m.put("name", rs.getString("TABLE_NAME"));
-                                m.put("type", rs.getString("TABLE_TYPE"));
-                                rows.add(m);
-                            }
-                        }
-                        out.put("tables", rows);
-                        out.put("count", rows.size());
+                    case "list_tables":
+                        listTables(conn, req, out, dialect);
                         break;
-                    }
-                    case "describe_table": {
-                        String table = str(req.get("table"), null);
-                        if (table == null || table.trim().isEmpty()) {
-                            throw new IllegalArgumentException("table 不能为空");
-                        }
-                        String schema = str(req.get("schema"), null);
-                        String catalog = "mysql".equalsIgnoreCase(type) ? str(req.get("database"), null) : null;
-                        List<Object> rows = describe(conn, catalog, schema, table);
-                        String resolved = table;
-                        if (rows.isEmpty() && "xugu".equalsIgnoreCase(type) && !table.equals(table.toUpperCase(Locale.ROOT))) {
-                            // 虚谷对象名默认大写：小写表名直接查元数据会静默返回空。
-                            List<Object> upper = describe(conn, catalog, schema, table.toUpperCase(Locale.ROOT));
-                            if (!upper.isEmpty()) {
-                                rows = upper;
-                                resolved = table.toUpperCase(Locale.ROOT);
-                            }
-                        }
-                        out.put("columns", rows);
-                        out.put("count", rows.size());
-                        if (!resolved.equals(table)) {
-                            out.put("resolvedTable", resolved);
-                            out.put("note", "虚谷对象名默认大写，已按 " + resolved + " 查表结构");
-                        } else if (rows.isEmpty()) {
-                            out.put("note", "未找到表 " + table + " 的列信息"
-                                    + ("xugu".equalsIgnoreCase(type) ? "；虚谷对象名区分大小写且默认大写，可试大写表名或先 db_list_tables 确认" : ""));
-                        }
+                    case "describe_table":
+                        describeTable(conn, req, out, dialect);
                         break;
-                    }
-                    case "list_schemas": {
-                        List<Object> rows = new ArrayList<>();
-                        if ("mysql".equalsIgnoreCase(type)) {
-                            try (ResultSet rs = conn.getMetaData().getCatalogs()) {
-                                while (rs.next()) rows.add(rs.getString("TABLE_CAT"));
-                            }
-                        } else {
-                            try (ResultSet rs = conn.getMetaData().getSchemas()) {
-                                while (rs.next()) rows.add(rs.getString("TABLE_SCHEM"));
-                            }
-                        }
-                        out.put("schemas", rows);
+                    case "list_schemas":
+                        out.put("schemas", dialect.listSchemas(conn));
                         break;
-                    }
                     case "query":
-                        runSql(conn, req, out, true);
+                        runSql(conn, req, out, true, dialect);
                         break;
                     case "execute":
-                        runSql(conn, req, out, false);
+                        runSql(conn, req, out, false, dialect);
                         break;
                     default:
                         throw new IllegalArgumentException("未知 action：" + action);
@@ -153,6 +70,54 @@ public class DbCli {
         }
         System.out.write(Json.stringify(out).getBytes("UTF-8"));
         System.out.flush();
+    }
+
+    /** 显式 url 优先，否则按方言拼。 */
+    static String resolveUrl(Map<String, Object> req, Dialect dialect) {
+        String url = Support.str(req.get("url"), null);
+        return url != null ? url : dialect.buildUrl(req);
+    }
+
+    static void listTables(Connection conn, Map<String, Object> req, Map<String, Object> out, Dialect dialect) throws SQLException {
+        List<Object> rows = new ArrayList<>();
+        try (ResultSet rs = conn.getMetaData().getTables(dialect.catalog(req), dialect.schema(req), "%",
+                new String[]{"TABLE", "VIEW"})) {
+            while (rs.next()) {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("schema", rs.getString("TABLE_SCHEM"));
+                m.put("name", rs.getString("TABLE_NAME"));
+                m.put("type", rs.getString("TABLE_TYPE"));
+                rows.add(m);
+            }
+        }
+        out.put("tables", rows);
+        out.put("count", rows.size());
+    }
+
+    static void describeTable(Connection conn, Map<String, Object> req, Map<String, Object> out, Dialect dialect) throws SQLException {
+        String table = Support.str(req.get("table"), null);
+        if (table == null || table.trim().isEmpty()) {
+            throw new IllegalArgumentException("table 不能为空");
+        }
+        String catalog = dialect.catalog(req);
+        String schema = dialect.schema(req);
+        List<Object> rows = new ArrayList<>();
+        String resolved = table;
+        for (String candidate : dialect.tableCandidates(table)) {
+            rows = describe(conn, catalog, schema, candidate);
+            if (!rows.isEmpty()) {
+                resolved = candidate;
+                break;
+            }
+        }
+        out.put("columns", rows);
+        out.put("count", rows.size());
+        if (rows.isEmpty()) {
+            out.put("note", dialect.missingTableNote(table));
+        } else if (!resolved.equals(table)) {
+            out.put("resolvedTable", resolved);
+            out.put("note", "对象名按 " + resolved + " 解析（" + dialect.name() + " 对象名默认大写）");
+        }
     }
 
     static List<Object> describe(Connection conn, String catalog, String schema, String table) throws SQLException {
@@ -171,8 +136,8 @@ public class DbCli {
         return rows;
     }
 
-    static void runSql(Connection conn, Map<String, Object> req, Map<String, Object> out, boolean queryOnly) throws SQLException {
-        String sql = str(req.get("sql"), null);
+    static void runSql(Connection conn, Map<String, Object> req, Map<String, Object> out, boolean queryOnly, Dialect dialect) throws SQLException {
+        String sql = Support.str(req.get("sql"), null);
         if (sql == null || sql.trim().isEmpty()) throw new IllegalArgumentException("sql 不能为空");
         String body = normalizeSql(sql);
         if (body.isEmpty()) throw new IllegalArgumentException("sql 不含可执行内容");
@@ -182,7 +147,7 @@ public class DbCli {
                     + "驱动会部分执行后再报错，结果不可控，请拆成多次调用。"
                     + (queryOnly ? "（db_query 只接受单条只读查询）" : "（多语句原子操作不在本工具范围）"));
         }
-        if (queryOnly) checkReadOnly(body);
+        if (queryOnly) checkReadOnly(body, dialect);
         boolean enforced = false;
         if (queryOnly) {
             try {
@@ -314,18 +279,18 @@ public class DbCli {
     }
 
     /** db_query 的只读预检：驱动 setReadOnly 可能不生效，必须在语句层面拦。 */
-    static void checkReadOnly(String body) {
+    static void checkReadOnly(String body, Dialect dialect) {
         List<String> toks = tokens(body);
         if (toks.isEmpty()) return;
         String first = toks.get(0);
-        if (META_KEYWORDS.contains(first)) return;
-        if (!READ_KEYWORDS.contains(first)) {
-            throw new IllegalArgumentException("db_query 只执行查询语句（" + String.join("/", sorted(READ_KEYWORDS))
+        if (dialect.metaKeywords().contains(first)) return;
+        if (!dialect.queryFirstKeywords().contains(first)) {
+            throw new IllegalArgumentException("db_query 只执行查询语句（" + String.join("/", sorted(dialect.queryFirstKeywords()))
                     + " 等），当前语句以 " + first + " 开头；写操作请用 db_execute");
         }
         for (int i = 0; i < toks.size(); i++) {
             String t = toks.get(i);
-            if (!WRITE_KEYWORDS.contains(t)) continue;
+            if (!dialect.writeKeywords().contains(t)) continue;
             if ("UPDATE".equals(t) && i > 0 && "FOR".equals(toks.get(i - 1))) continue;
             throw new IllegalArgumentException("db_query 拒绝写操作：检测到关键字 " + t + "。"
                     + "虚谷等驱动会先执行语句再报错，可能已改动数据；请改用 db_execute，并先确认影响范围");
@@ -342,7 +307,8 @@ public class DbCli {
     static SQLException enrich(SQLException e, String sql) {
         String msg = e.getMessage();
         if (msg != null && !msg.trim().isEmpty()) return e;
-        String first = tokens(sql).isEmpty() ? "" : tokens(sql).get(0);
+        List<String> toks = tokens(sql);
+        String first = toks.isEmpty() ? "" : toks.get(0);
         return new SQLException("驱动返回空错误信息（" + e.getClass().getSimpleName() + "），语句首关键字 "
                 + first + "；常见原因是驱动拒绝该语句或只读拦截异常，请用 db_execute 重试或检查 SQL", e.getSQLState(), e.getErrorCode());
     }
@@ -360,15 +326,15 @@ public class DbCli {
         int n = md.getColumnCount();
         List<String> cols = new ArrayList<>();
         for (int i = 1; i <= n; i++) cols.add(md.getColumnLabel(i));
-        int maxRows = intVal(req.get("maxRows"), 200);
+        int maxRows = Support.intVal(req.get("maxRows"), 200);
         if (maxRows < 0) maxRows = 200;
         if (maxRows > MAX_ROWS_LIMIT) {
             throw new IllegalArgumentException("maxRows 上限为 " + MAX_ROWS_LIMIT + "，请分页");
         }
-        int lobLimit = intVal(req.get("maxLobChars"), MAX_LOB_CHARS);
-        if (lobLimit <= 0) lobLimit = MAX_LOB_CHARS;
-        if (lobLimit > MAX_LOB_LIMIT) {
-            throw new IllegalArgumentException("maxLobChars 上限为 " + MAX_LOB_LIMIT);
+        int lobLimit = Support.intVal(req.get("maxLobChars"), Support.MAX_LOB_CHARS);
+        if (lobLimit <= 0) lobLimit = Support.MAX_LOB_CHARS;
+        if (lobLimit > Support.MAX_LOB_LIMIT) {
+            throw new IllegalArgumentException("maxLobChars 上限为 " + Support.MAX_LOB_LIMIT);
         }
         List<Object> rows = new ArrayList<>();
         boolean truncated = false;
@@ -378,7 +344,7 @@ public class DbCli {
                 break;
             }
             List<Object> row = new ArrayList<>();
-            for (int i = 1; i <= n; i++) row.add(normalize(rs.getObject(i), lobLimit));
+            for (int i = 1; i <= n; i++) row.add(Support.normalize(rs.getObject(i), lobLimit));
             rows.add(row);
         }
         out.put("columns", cols);
@@ -387,100 +353,6 @@ public class DbCli {
         out.put("maxRows", maxRows);
         out.put("truncated", truncated);
     }
-
-    static Object normalize(Object v) {
-        return normalize(v, MAX_LOB_CHARS);
-    }
-
-    static Object normalize(Object v, int lobLimit) {
-        if (v == null) return null;
-        if (v instanceof java.sql.Timestamp || v instanceof java.sql.Date || v instanceof java.sql.Time) return v.toString();
-        if (v instanceof byte[]) return Base64.getEncoder().encodeToString((byte[]) v);
-        if (v instanceof BigDecimal) return bigDecimal((BigDecimal) v);
-        if (v instanceof Number || v instanceof Boolean || v instanceof String) return v;
-        if (v instanceof java.sql.Clob) return readClob((java.sql.Clob) v, lobLimit);
-        if (v instanceof java.sql.Blob) return readBlob((java.sql.Blob) v, lobLimit);
-        if (v instanceof java.sql.SQLXML) {
-            try {
-                return ((java.sql.SQLXML) v).getString();
-            } catch (Exception e) {
-                return "<SQLXML 读取失败：" + e.getMessage() + ">";
-            }
-        }
-        if (v instanceof java.sql.Array) {
-            try {
-                Object arr = ((java.sql.Array) v).getArray();
-                if (arr instanceof Object[]) {
-                    List<Object> list = new ArrayList<>();
-                    for (Object item : (Object[]) arr) list.add(normalize(item, lobLimit));
-                    return list;
-                }
-                return arr;
-            } catch (Exception e) {
-                return "<数组读取失败：" + e.getMessage() + ">";
-            }
-        }
-        return String.valueOf(v);
-    }
-
-    static String readClob(java.sql.Clob clob, int limit) {
-        try {
-            long len = clob.length();
-            int take = (int) Math.min(len, (long) limit);
-            String text = take > 0 ? clob.getSubString(1, take) : "";
-            if (len > take) {
-                text += "…（CLOB 共 " + len + " 字符，已截断到 " + take + "，可用 maxLobChars 调整）";
-            }
-            return text;
-        } catch (Exception e) {
-            // 部分驱动 length() 对大对象失效，退回字符流读取。
-            try (Reader reader = clob.getCharacterStream()) {
-                if (reader == null) return "";
-                StringBuilder b = new StringBuilder();
-                char[] buf = new char[8192];
-                int read;
-                while (b.length() < limit && (read = reader.read(buf)) > 0) {
-                    b.append(buf, 0, Math.min(read, limit - b.length()));
-                }
-                if (reader.read() >= 0) b.append("…（CLOB 已截断，可用 maxLobChars 调整）");
-                return b.toString();
-            } catch (Exception inner) {
-                return "<CLOB 读取失败：" + e.getMessage() + ">";
-            }
-        }
-    }
-
-    static String readBlob(java.sql.Blob blob, int limit) {
-        try {
-            long len = blob.length();
-            int take = (int) Math.min(len, (long) limit);
-            byte[] data = blob.getBytes(1, take);
-            String encoded = Base64.getEncoder().encodeToString(data);
-            if (len > take) {
-                encoded += "…（BLOB 共 " + len + " 字节，已截断到 " + take + "，可用 maxLobChars 调整）";
-            }
-            return encoded;
-        } catch (Exception e) {
-            return "<BLOB 读取失败：" + e.getMessage() + ">";
-        }
-    }
-
-    /**
-     * 整数型 BigDecimal（COUNT、整型列）在 JS 安全整数范围内返回数字，其余保持字符串。
-     * 带小数位的保持字符串，避免丢精度、丢 scale。
-     */
-    static Object bigDecimal(BigDecimal d) {
-        if (d.scale() <= 0) {
-            try {
-                long value = d.longValueExact();
-                if (Math.abs(value) <= 9007199254740991L) return value;
-            } catch (ArithmeticException ignored) {}
-        }
-        return d.toString();
-    }
-
-    static String str(Object o, String def) { return o == null ? def : String.valueOf(o); }
-    static int intVal(Object o, int def) { try { return o == null ? def : Integer.parseInt(String.valueOf(o)); } catch (Exception e) { return def; } }
 
     /** 极简 JSON 解析/序列化，避免额外依赖。 */
     static class Json {

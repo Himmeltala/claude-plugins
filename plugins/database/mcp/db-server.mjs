@@ -194,7 +194,7 @@ async function call(action, args = {}, requestKey) {
 // 连接参数：既可用注册名，也可每次调用直接传库信息，不依赖配置文件。
 const connProps = {
   connection: { type: 'string', description: '已注册连接名；不传则用 host/url 直连' },
-  type: { type: 'string', enum: ['mysql', 'xugu'], description: '数据库类型，默认 mysql' },
+  type: { type: 'string', enum: ['mysql', 'mariadb', 'xugu'], description: '数据库类型，默认 mysql；mariadb 按 mysql 处理' },
   host: { type: 'string' },
   port: { type: 'number' },
   database: { type: 'string' },

@@ -12,7 +12,7 @@ claude plugin install database@himmeltala-claude-plugins
 
 不要求配置文件。三种方式，按需选：
 
-1. 直接调工具时带连接参数：`host`、`port`、`user`、`password`、`database`、`type`，或 `url`。
+1. 直接调工具时带连接参数：`host`、`port`、`user`、`password`、`database`、`type`（`mysql`/`mariadb`/`xugu`），或 `url`。
 2. 会话内注册：`db_add_connection` 存内存，之后用 `connection` 引用。MCP 进程重启即失效；传 `persist: true` 写入 `DB_CONFIG_FILE`，未设置时写 `~/.config/claude-database/connections.json`（目录 700、文件 600）。
 3. 可选：`~/.claude/settings.json` 的 `env` 写 `DB_CONNECTIONS`，或用 `DB_CONFIG_FILE` 指向 JSON 文件，作为默认连接。格式见 `skills/database-access/references/connections.md`。
 
@@ -39,24 +39,31 @@ claude plugin install database@himmeltala-claude-plugins
 ## 实现
 
 - MCP：`mcp/db-server.mjs`（Node，stdio）
-- JDBC 桥：`tools/DbCli.jar`，源码 `tools/DbCli.java`
+- JDBC 桥：`tools/DbCli.jar`
+  - `tools/DbCli.java`：协议、执行、结果输出
+  - `tools/Dialect.java`：方言接口（注册、默认策略）
+  - `tools/MysqlDialect.java`、`tools/XuguDialect.java`：URL、元数据定位、表名候选、关键字策略
+  - `tools/Support.java`：结果值归一化（LOB、数值、时间、数组）
+- 执行层直接用 JDBC（`DriverManager`/`PreparedStatement`/`ResultSet`/`DatabaseMetaData`），方言只承载差异，不做 SQL 拼装
 - 驱动：自动从 `~/.m2/repository` 找虚谷与 MySQL JDBC，按版本号取最新；可用 `DB_JDBC_CLASSPATH` 覆盖
 - 驱动 classpath 在启动时计算一次，装新驱动后重启 MCP
 
+新增数据库类型：实现 `Dialect` 并在 `Dialect.of` 注册；执行逻辑无需改动。
+
 ## 构建 JDBC 桥
 
-改 `DbCli.java` 后重建 jar：
+改 `tools/` 下任一源文件后重建 jar：
 
 ```bash
 cd plugins/database
 build=$(mktemp -d)
-javac -encoding UTF-8 -d "$build" tools/DbCli.java tests/DbCliTest.java
+javac -encoding UTF-8 -d "$build" tools/*.java tests/DbCliTest.java
 jar --create --file tools/DbCli.jar -C "$build" .
 rm -rf "$build"
 java -cp tools/DbCli.jar DbCliTest
 ```
 
-`DbCliTest` 只测 URL 拼接、JSON 解析、值归一化，不连数据库。协议与工具入口用 `node --test tests/db-server.test.mjs` 验证。
+`DbCliTest` 不连数据库，覆盖方言注册、URL 模板、catalog/schema 定位、表名候选、关键字策略、JSON、语句解析与值归一化。协议与工具入口用 `node --test tests/db-server.test.mjs` 验证。
 
 真实数据库集成测试只读，不写数据；未设置 `DB_TEST_HOST` 时自动跳过：
 

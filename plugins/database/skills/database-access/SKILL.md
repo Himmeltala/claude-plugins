@@ -12,7 +12,7 @@ MCP 服务名 `db`，工具前缀 `db_`。连接信息随调用传，不依赖�
 数据库执行类工具（`db_ping`、`db_query`、`db_execute`、`db_list_tables`、`db_describe_table`、`db_list_schemas`）接受这些参数。`db_add_connection` 直接给连接参数，`db_list_connections` 与 `db_remove_connection` 不用连接参数。
 
 - `connection`：已注册连接名（可选）
-- `type`：`mysql` 或 `xugu`，默认 `mysql`
+- `type`：`mysql`（含 `mariadb`）或 `xugu`，默认 `mysql`
 - `host`、`port`、`database`、`user`、`password`
 - `url`：完整 JDBC URL，优先于 host/port
 - `passwordEnv`：从环境变量读密码，避免明文进对话
