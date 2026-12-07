@@ -1,0 +1,16 @@
+{
+  "name": "sensitive-guard",
+  "version": "0.1.1",
+  "description": "敏感信息护栏：Read 命中密钥、凭据或个人信息时改为读取等长脱敏副本；用户提示词命中时提醒模型不复述，不改写提示词。",
+  "author": {
+    "name": "Himmeltala"
+  },
+  "keywords": [
+    "security",
+    "secrets",
+    "redaction",
+    "hooks",
+    "pii"
+  ],
+  "license": "UNLICENSED"
+}

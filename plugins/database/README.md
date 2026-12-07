@@ -8,6 +8,7 @@ MySQL 与虚谷数据库命令行工具与技能，避免每次临时写连接�
 |---|---|---|
 | `database-access` | 技能 | 连接方式、命令选择、只读边界与方言注意事项 |
 | `cli/db.py` | 命令 | 列出命令、查看参数 schema、执行连接管理与 SQL |
+| `cli/mask.py` | 命令模块 | 查询结果按列脱敏，`--raw` 关闭 |
 | `tools/DbCli.jar` | JDBC 桥 | 实际建立连接、执行 SQL、归一化结果 |
 
 ## 安装
@@ -25,6 +26,7 @@ python3 cli/db.py list
 python3 cli/db.py schema query
 python3 cli/db.py query --json '{"host":"127.0.0.1","port":3306,"database":"app","user":"root","passwordEnv":"DB_PASS","sql":"SELECT 1"}'
 python3 cli/db.py list-connections
+python3 cli/db.py query --raw --json '{"connection":"dev","sql":"SELECT phone FROM t_user LIMIT 5"}'
 ```
 
 参数来源优先级：`--args-file` > `--json` > stdin。成功输出 JSON 到 stdout，退出码 0；错误写 stderr，退出码 1。`--pretty` 格式化输出。
@@ -50,6 +52,7 @@ python3 cli/db.py list-connections
 - `execute` 返回 `statement` 区分 `ddl` / `control` / `dml`：前两类没有影响行数概念（MySQL 报 0、虚谷报 -1），统一给 `updateCount: null` 并附 `note`；`dml` 返回真实行数（0 表示没有匹配行）。执行的 SQL 警告放进 `warnings`。
 - CLOB/NClob 转字符串、BLOB 转 Base64、SQLXML 与数组展开。单个 LOB 值默认最多 100000 字符/字节（`maxLobChars` 可调），超出追加截断标记。
 - 结果超过 `maxRows` 时返回 `truncated: true`，按页继续取；`maxRows` 上限 5000，超出直接报错。`execute` 的 SELECT 结果同样受 `maxRows` 限制。
+- `query` 与 `execute` 的结果默认按列名脱敏，匹配宽松：列名包含关键词就遮。`password`、`token`、`cookie`、`session` 一类整值换 `******`；`name`、姓名、名称、联系人留首字；手机号留首 3 尾 4；身份证留前 6 后 4；邮箱只遮本地部分、保留域名；银行卡、账户、编号、编码、单号、证件号、车牌、地址按各自规则保留局部。结果附 `maskedColumns` 与 `maskNote`。任意单元格里的密码赋值、令牌、连接串密码、Bearer/Basic、JWT、云令牌、私钥、手机号、身份证、银行卡、车牌、邮箱也按内容遮，不依赖列名。`--raw` 或 `DB_MASK_OFF=1` 取原值；`list-tables`、`describe-table` 等结构类命令不脱敏。
 - 虚谷 JDBC 必须带库名（`database`），只给 host/port 时提前报明确错误；`describe-table` 对小写表名会自动按大写重试并返回 `resolvedTable`，查不到时给 `note`。
 - `add-connection` 总是写入配置文件；`remove-connection` 从配置文件删除。
 - 返回值归一化：时间统一 `yyyy-MM-dd HH:mm:ss[.fff]`（日期 `yyyy-MM-dd`），不受驱动原生格式影响；`describe` 里 MySQL 的裸 `"NULL"` 默认值归一为空；`list-tables` 在 MySQL 下用库名补 `schema`。
@@ -61,6 +64,7 @@ python3 cli/db.py list-connections
 ## 实现
 
 - CLI：`cli/db.py`（Python，无 MCP 依赖）
+- 脱敏：`cli/mask.py` 在 Python 层按列名改写结果，jar 原样输出
 - JDBC 桥：`tools/DbCli.jar`
   - `tools/DbCli.java`：协议、执行、结果输出
   - `tools/Dialect.java`：方言接口（注册、默认策略）

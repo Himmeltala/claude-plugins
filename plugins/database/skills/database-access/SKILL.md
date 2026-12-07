@@ -51,6 +51,30 @@ python3 <插件根>/cli/db.py query --json '{"host":"127.0.0.1","port":3306,"dat
 | `describe-table` | 字段、类型、长度、可空、默认值；查不到时给 `note` |
 | `list-schemas` | schema 列表；MySQL 返回库名 |
 
+## 结果脱敏
+
+`query` 与 `execute` 的查询结果默认脱敏，不返回全明文：
+
+列名包含关键词就遮，短词 `no`、`num`、`sn`、`seq` 按整段匹配，避免 `notes` 这类误伤。
+
+| 列名关键词 | 脱敏方式 |
+|---|---|
+| `password`、`passwd`、`pwd`、`pass`、`secret`、`token`、`cookie`、`session`、`signature`、`salt`、`credential`、`authorization`、`api_key`、`private_key`、`csrf`、`jwt` | 整值换 `******` |
+| `name`、姓名、名称、联系人、用户名、昵称 | 留首字，如 `张**` |
+| `phone`、`mobile`、`tel`、`fax`、手机、电话 | 留首 3 尾 4，如 `138****5678` |
+| `email`、`mail`、邮箱 | 留本地首字符与域名，如 `z***@example.com` |
+| `id_card`、`idno`、`cert_no`、identity、身份证、证件号 | 留前 6 后 4 |
+| `bank`、`card`、`account`、银行卡、卡号、账户 | 留尾 4 |
+| `code`、`serial`、`number`、`no`、`num`、`sn`、`seq`、编号、编码、代码、单号、工号、学号、流水号 | 留尾 4 |
+| `passport`、`license`、`plate`、`ssn`、护照、车牌、驾照、社保 | 留尾 4 |
+| `address`、`addr`、地址、住址 | 留前 6 字，后接 `***` |
+
+- 结果里的 `maskedColumns` 列出被遮的列，`maskNote` 说明可以取原值。
+- 列名之外还做值级扫描：任意单元格里的密码赋值、令牌、连接串密码、Bearer/Basic、JWT、云令牌、私钥、手机号、身份证、银行卡、车牌、邮箱都遮，不依赖列名。
+- 宽松匹配会误伤 `status_code`、`product_name`、`token_count` 这类列；`id`、`create_time` 不遮。
+- 需要原值比对或排查时加 `--raw`，或设 `DB_MASK_OFF=1`；原值不要写进文档、截图或提交记录。
+- `list-tables`、`describe-table`、`list-schemas` 等结构类命令不脱敏。
+
 ## 使用顺序
 
 1. 有注册名时 `list-connections` 确认；直连可跳过
@@ -61,6 +85,7 @@ python3 <插件根>/cli/db.py query --json '{"host":"127.0.0.1","port":3306,"dat
 6. 返回 `truncated: true` 表示还有未取完的行，按 `maxRows` 分页继续；`maxRows` 上限 5000
 7. LOB 列默认最多返回 100000 字符/字节，超出有截断标记；需要更多用 `maxLobChars`
 8. 返回的时间是 `yyyy-MM-dd HH:mm:ss[.fff]`、日期是 `yyyy-MM-dd`，两个库格式一致，可直接比较或入库
+9. 结果默认脱敏；看 `maskedColumns` 判断哪些列不是原值，确需原值再加 `--raw`
 
 ## 查询结果截图（证据）
 
@@ -78,6 +103,7 @@ python3 <插件根>/cli/db.py query --json '{"host":"127.0.0.1","port":3306,"dat
 
 - 改数据、删表、改结构前，把 SQL 和影响范围告诉用户，确认后执行
 - 不把密码写进代码、脚本或提交记录
+- 默认脱敏只挡对话里的明文，不是数据库权限控制；`--raw` 仍能取原值，用前说明用途
 - 明文 `password` 会进入会话记录；能选时用 `passwordEnv`
 - 生产库优先只读；不确定连接时先 `ping` 看版本
 - SQL 方言先确认 MySQL 还是虚谷，分页、日期、空值函数不同，见 `references/dialects.md`

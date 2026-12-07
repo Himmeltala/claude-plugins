@@ -2,7 +2,7 @@
  * @Author: Himmeltala
  * @Date: 2026-10-29 16:02:00
  * @LastEditors: Himmeltala
- * @LastEditTime: 2026-12-07 21:52:41
+ * @LastEditTime: 2026-12-07 21:59:00
  * @FilePath: \scripts\check-plugins.mjs
  * @Description: 校验插件的 Claude 打包：清单与目录一致、技能可列出、提交闸门脚本可拦可放。
  */
@@ -39,11 +39,15 @@ for (const plugin of plugins) {
   check(/^\d+\.\d+\.\d+/.test(manifest.version), `${plugin} 版本号 ${manifest.version}`)
   check(!existsSync(join(dir, 'package.json')) && !existsSync(join(dir, 'lib')), `${plugin} 无 DSH 残留`)
 
-  const skills = readdirSync(join(dir, 'skills'), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort()
-  check(skills.length > 0, `${plugin} 技能数量 ${skills.length}`)
+  const skillsDir = join(dir, 'skills')
+  const skills = existsSync(skillsDir)
+    ? readdirSync(skillsDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort()
+    : []
+  check(skills.length > 0 || existsSync(join(dir, 'hooks')),
+    `${plugin} 有技能或钩子（技能 ${skills.length} 个）`)
 }
 
 // 提交闸门：临时建一对仓库，造出「本地落后远端」，落后时提交与推送都要拦下，

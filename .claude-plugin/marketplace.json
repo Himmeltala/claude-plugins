@@ -107,7 +107,7 @@
     },
     {
       "name": "database",
-      "description": "MySQL 与虚谷数据库命令行工具：查询、建表、改表、列表、字段、schema 查看，连接通过参数、配置文件或环境变量。",
+      "description": "MySQL 与虚谷数据库命令行工具：查询、建表、改表、列表、字段、schema 查看，连接通过参数、配置文件或环境变量；查询结果按列脱敏，--raw 取原值。",
       "author": {
         "name": "Himmeltala"
       },
@@ -155,6 +155,22 @@
         "mcp"
       ],
       "source": "./plugins/remote-access"
+    },
+    {
+      "name": "sensitive-guard",
+      "description": "敏感信息护栏：Read 命中密钥、凭据或个人信息时改为读取等长脱敏副本；用户提示词命中时提醒模型不复述，不改写提示词。",
+      "author": {
+        "name": "Himmeltala"
+      },
+      "category": "security",
+      "keywords": [
+        "security",
+        "secrets",
+        "redaction",
+        "pii",
+        "hooks"
+      ],
+      "source": "./plugins/sensitive-guard"
     }
   ]
 }

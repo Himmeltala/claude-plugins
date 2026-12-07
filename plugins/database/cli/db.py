@@ -2,7 +2,7 @@
 # @Author: Himmeltala
 # @Date: 2026-11-27 16:04:07
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:52:41
+# @LastEditTime: 2026-12-07 22:01:49
 # @FilePath: \plugins\database\cli\db.py
 # @Description: 数据库命令行入口，通过 Java JDBC 桥执行 MySQL 与虚谷的查询、DDL、表结构与连接管理。
 
@@ -20,6 +20,9 @@ PLUGIN_ROOT = HERE.parent
 CLI_JAR = PLUGIN_ROOT / 'tools' / 'DbCli.jar'
 DEFAULT_CONFIG_FILE = Path.home() / '.config' / 'claude-database' / 'connections.json'
 TIMEOUT_SECONDS = 120
+
+sys.path.insert(0, str(HERE))
+from mask import apply_mask  # noqa: E402
 
 
 def config_file() -> Path:
@@ -148,6 +151,8 @@ def call(action: str, args: dict) -> dict:
     result = run_cli(payload)
     if not result.get('ok'):
         raise RuntimeError(result.get('error') or '数据库执行失败')
+    if action in ('query', 'execute') and not os.environ.get('DB_MASK_OFF'):
+        result = apply_mask(result)
     return result
 
 
@@ -234,7 +239,8 @@ COMMANDS = {
         'run': lambda args: call('ping', args),
     },
     'query': {
-        'description': '执行只读查询（SELECT/WITH/SHOW/EXPLAIN 等），写语句在执行前被拦截；默认最多 200 行',
+        'description': '执行只读查询（SELECT/WITH/SHOW/EXPLAIN 等），写语句在执行前被拦截；'
+                       '默认最多 200 行，敏感列按列名脱敏，--raw 取原值',
         'schema': {
             'type': 'object',
             'properties': {
@@ -250,7 +256,8 @@ COMMANDS = {
         'run': lambda args: call('query', {**args, 'maxRows': args.get('maxRows') or 200}),
     },
     'execute': {
-        'description': '执行单条 DDL/DML，返回影响行数；SELECT 仍返回结果集。多语句会被拒绝',
+        'description': '执行单条 DDL/DML，返回影响行数；SELECT 仍返回结果集并按列脱敏。'
+                       '多语句会被拒绝，--raw 取原值',
         'schema': {
             'type': 'object',
             'properties': {
@@ -312,15 +319,16 @@ def read_arguments(json_text, args_file) -> dict:
 
 def usage() -> str:
     return '\n'.join([
-        '用法：python3 cli/db.py <命令> [--json JSON | --args-file FILE] [--pretty]',
+        '用法：python3 cli/db.py <命令> [--json JSON | --args-file FILE] [--pretty] [--raw]',
         '命令：' + '、'.join(COMMANDS),
         '       list 列出命令，schema <命令> 查看参数',
+        '       --raw 关闭结果脱敏；也可设 DB_MASK_OFF=1',
     ])
 
 
 def main() -> int:
     argv = sys.argv[1:]
-    options = {'json': None, 'args_file': None, 'pretty': False, 'help': False}
+    options = {'json': None, 'args_file': None, 'pretty': False, 'raw': False, 'help': False}
     positional = []
     i = 0
     while i < len(argv):
@@ -333,11 +341,16 @@ def main() -> int:
             options['args_file'] = argv[i] if i < len(argv) else None
         elif arg == '--pretty':
             options['pretty'] = True
+        elif arg == '--raw':
+            options['raw'] = True
         elif arg in ('--help', '-h'):
             options['help'] = True
         else:
             positional.append(arg)
         i += 1
+
+    if options['raw']:
+        os.environ['DB_MASK_OFF'] = '1'
 
     if positional and positional[0] == 'list':
         print_json([{'name': name, 'description': item['description']}
