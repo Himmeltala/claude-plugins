@@ -2,8 +2,8 @@
 # @Author: Himmeltala
 # @Date: 2026-12-07 21:40:00
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:23:49
-# @FilePath: \plugins\comment-conventions\skills\header-comment\scripts\header_comment.py
+# @LastEditTime: 2026-12-07 21:39:46
+# @FilePath: \plugins\comment-conventions\cli\header_comment.py
 # @Description: 给源码文件补齐或更新六字段文件头注释，支持目录批量与 dry-run。
 """六字段文件头注释工具。
 

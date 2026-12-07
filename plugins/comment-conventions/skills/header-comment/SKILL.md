@@ -70,10 +70,10 @@ allowed-tools: [Read, Edit, Write, Grep, Glob, Bash]
 
 ## 一键脚本
 
-补头、更新头不要手写脚本，用本技能自带的 `scripts/header_comment.py`。
+补头、更新头不要手写脚本，用插件根 `cli/header_comment.py`（技能目录上两级）。
 
 ```bash
-python3 scripts/header_comment.py <文件或目录>... [--author NAME] [--desc-map desc.json] [--date-map date.json] [--dry-run] [--now "YYYY-MM-DD HH:MM:SS"]
+python3 <插件根>/cli/header_comment.py <文件或目录>... [--author NAME] [--desc-map desc.json] [--date-map date.json] [--dry-run] [--now "YYYY-MM-DD HH:MM:SS"]
 ```
 
 - 目录批量先加 `--dry-run` 看清单，确认后再跑。
