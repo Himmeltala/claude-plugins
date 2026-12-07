@@ -5,7 +5,7 @@
 # @LastEditTime: 2026-12-07 21:36:14
 # @FilePath: \plugins\database\cli\db.py
 # @Description: 数据库命令行入口，通过 Java JDBC 桥执行 MySQL 与虚谷的查询、DDL、表结构与连接管理。
-"""数据库命令行入口。"""
+
 from __future__ import annotations
 
 import json

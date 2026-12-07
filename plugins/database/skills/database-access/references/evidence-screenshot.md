@@ -12,17 +12,17 @@
 ## 流程
 
 1. `query` / `execute` 拿到结果行。
-2. 用本目录 `../assets/db_query_shot.py` 生成 HTML（JSON 指定 tab、columns、rows、mark、theme、out；theme 为 dark 或 light，默认 dark）。
+2. 用插件根 `cli/db_query_shot.py` 生成 HTML（JSON 指定 tab、columns、rows、mark、theme、out；theme 为 dark 或 light，默认 dark）。
 3. browser 插件打开 `file://...html`。
 4. `browser_screenshot_marked`：`marks: [{selector: "#mark", color: "#ff0000"}]`，`numbered: false`，`fullPage: true`，保存 PNG。
 5. 上传/嵌入时每张图单独引用。
 
 ## 生成器
 
-`../assets/db_query_shot.py`：
+`<插件根>/cli/db_query_shot.py`：
 
 ```bash
-python3 -I db_query_shot.py spec.json
+python3 -I <插件根>/cli/db_query_shot.py spec.json
 ```
 
 spec 示例：
@@ -37,4 +37,4 @@ spec 示例：
 }
 ```
 
-样式模板见 `../assets/db_query_shot_template.html`，可直接改成其他字段。
+样式模板见 `<插件根>/cli/db_query_shot_template.html`，可直接改成其他字段。

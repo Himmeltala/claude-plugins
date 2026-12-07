@@ -1,6 +1,14 @@
 # database
 
-MySQL 与虚谷数据库命令行工具 + Skill，避免每次临时写连接脚本。
+MySQL 与虚谷数据库命令行工具与技能，避免每次临时写连接脚本。
+
+## 组件
+
+| 组件 | 类型 | 作用 |
+|---|---|---|
+| `database-access` | 技能 | 连接方式、命令选择、只读边界与方言注意事项 |
+| `cli/db.py` | 命令 | 列出命令、查看参数 schema、执行连接管理与 SQL |
+| `tools/DbCli.jar` | JDBC 桥 | 实际建立连接、执行 SQL、归一化结果 |
 
 ## 安装
 
@@ -8,7 +16,9 @@ MySQL 与虚谷数据库命令行工具 + Skill，避免每次临时写连接脚
 claude plugin install database@himmeltala-claude-plugins
 ```
 
-## 用法
+项目级安装（`-s project`）与更新方式见仓库根目录的 `README.md`。
+
+## 使用
 
 ```bash
 python3 cli/db.py list

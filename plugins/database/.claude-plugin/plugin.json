@@ -1,7 +1,7 @@
 {
   "name": "database",
-  "version": "0.5.0",
-  "description": "MySQL 与虚谷数据库命令行工具：查询、建表/改表、列表、字段、schema 查看，连接通过参数、配置文件或环境变量。",
+  "version": "0.5.1",
+  "description": "MySQL 与虚谷数据库命令行工具：查询、建表、改表、列表、字段、schema 查看，连接通过参数、配置文件或环境变量。",
   "author": {
     "name": "Himmeltala"
   },
