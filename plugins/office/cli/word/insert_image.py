@@ -1,3 +1,10 @@
+# @Author: Himmeltala
+# @Date: 2026-12-02 15:23:42
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:30:57
+# @FilePath: \plugins\office\cli\word\insert_image.py
+# @Description: 向已有文档追加图片与图注。
+
 from __future__ import annotations
 
 from docx.enum.text import WD_ALIGN_PARAGRAPH

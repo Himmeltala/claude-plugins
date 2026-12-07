@@ -1,5 +1,11 @@
+# @Author: Himmeltala
+# @Date: 2026-12-02 13:27:21
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:30:57
+# @FilePath: \plugins\office\tests\test_cli.py
+# @Description: CLI、注册表、日志与端到端测试。
+
 import json
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -7,52 +13,13 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from support import LOG_PATH, SERVER, rpc  # noqa: E402
+from support import LOG_PATH, cli_json, run_cli  # noqa: E402
 
 import excel  # noqa: E402
 import excel.edit as excel_edit_module  # noqa: E402
-import server  # noqa: E402
+import runner  # noqa: E402
 import word  # noqa: E402
 import word.constants as word_constants  # noqa: E402
-
-
-class TestProtocol(unittest.TestCase):
-    def setUp(self):
-        self.proc = subprocess.Popen(
-            [sys.executable, str(SERVER)],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-        )
-
-    def tearDown(self):
-        self.proc.terminate()
-        self.proc.wait(timeout=5)
-        for stream in (self.proc.stdin, self.proc.stdout, self.proc.stderr):
-            if stream is not None:
-                stream.close()
-
-    def test_initialize_and_tools_list(self):
-        init = rpc(self.proc, {
-            "jsonrpc": "2.0", "id": 1, "method": "initialize",
-            "params": {
-                "protocolVersion": "2024-11-05",
-                "capabilities": {},
-                "clientInfo": {"name": "test", "version": "0"},
-            },
-        })
-        self.assertEqual(init["result"]["serverInfo"]["name"], "docs")
-        self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
-        self.proc.stdin.flush()
-        listing = rpc(self.proc, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-        self.assertIsInstance(listing["result"]["tools"], list)
-
-    def test_unknown_method(self):
-        resp = rpc(self.proc, {"jsonrpc": "2.0", "id": 3, "method": "no/such"})
-        self.assertEqual(resp["error"]["code"], -32601)
-
 
 EXPECTED_TOOLS = {
     "word_inspect", "word_create", "word_markdown", "word_fill_placeholders",
@@ -61,6 +28,54 @@ EXPECTED_TOOLS = {
     "excel_edit", "word_edit", "excel_export_csv", "excel_import_csv",
     "word_extract_markdown", "word_insert_image", "excel_format", "excel_profile",
 }
+
+
+class TestCLI(unittest.TestCase):
+    def test_list_tools(self):
+        tools = cli_json("list")
+        self.assertEqual({t["name"] for t in tools}, EXPECTED_TOOLS)
+        self.assertTrue(all(t.get("description") for t in tools))
+
+    def test_schemas_include_input_schema(self):
+        tools = cli_json("--schemas")
+        self.assertEqual({t["name"] for t in tools}, EXPECTED_TOOLS)
+        for item in tools:
+            self.assertIn("inputSchema", item)
+
+    def test_schema_for_one_tool(self):
+        schema = cli_json("schema", "word_create")
+        self.assertEqual(schema["type"], "object")
+        self.assertIn("output", schema["properties"])
+
+    def test_unknown_tool_exits_nonzero(self):
+        proc = run_cli("no_such_tool", "--json", "{}")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("未知工具", proc.stderr)
+
+    def test_bad_json_exits_nonzero(self):
+        proc = run_cli("word_inspect", "--json", "{")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("参数解析失败", proc.stderr)
+
+    def test_arguments_from_stdin(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = str(Path(d) / "stdin.docx")
+            proc = run_cli("word_create", stdin=json.dumps({
+                "output": out,
+                "blocks": [{"type": "paragraph", "text": "stdin"}],
+            }))
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertTrue(Path(out).exists())
+
+    def test_create_via_json_flag(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = str(Path(d) / "flag.docx")
+            proc = run_cli("word_create", "--json", json.dumps({
+                "output": out,
+                "blocks": [{"type": "heading", "level": 1, "text": "CLI"}],
+            }))
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertTrue(Path(out).exists())
 
 
 class TestSchemaConsistency(unittest.TestCase):
@@ -80,18 +95,14 @@ class TestSchemaConsistency(unittest.TestCase):
         )
 
 
-class TestServerBoundary(unittest.TestCase):
+class TestRunnerBoundary(unittest.TestCase):
     def test_tool_call_writes_log_file(self):
         with tempfile.TemporaryDirectory() as d:
             out = str(Path(d) / "log.docx")
-            response = server.handle_request({
-                "jsonrpc": "2.0", "id": 8, "method": "tools/call",
-                "params": {"name": "word_create", "arguments": {
-                    "output": out,
-                    "blocks": [{"type": "paragraph", "text": "日志"}],
-                }},
+            runner.call_tool("word_create", {
+                "output": out,
+                "blocks": [{"type": "paragraph", "text": "日志"}],
             })
-        self.assertFalse(response["result"]["isError"])
         text = LOG_PATH.read_text(encoding="utf-8")
         self.assertIn('"tool": "word_create"', text)
         self.assertIn('"isError": false', text)
@@ -100,51 +111,29 @@ class TestServerBoundary(unittest.TestCase):
         def boom(args):
             raise ValueError("内部细节")
 
-        with mock.patch.dict(server.REGISTRY, {
+        with mock.patch.dict(runner.REGISTRY, {
             "word_inspect": {"schema": {"name": "word_inspect"}, "handler": boom}
         }):
-            response = server.handle_request({
-                "jsonrpc": "2.0", "id": 9, "method": "tools/call",
-                "params": {"name": "word_inspect", "arguments": {}},
-            })
-        text = response["result"]["content"][0]["text"]
-        self.assertIn("工具执行失败", text)
-        self.assertNotIn("内部细节", text)
+            with self.assertRaises(RuntimeError) as ctx:
+                runner.call_tool("word_inspect", {})
+        self.assertIn("工具执行失败", str(ctx.exception))
+        self.assertNotIn("内部细节", str(ctx.exception))
 
 
 class TestEndToEnd(unittest.TestCase):
     def test_registry_has_all_tools(self):
-        self.assertEqual(set(server.build_registry()), EXPECTED_TOOLS)
+        self.assertEqual(set(runner.build_registry()), EXPECTED_TOOLS)
 
-    def test_protocol_tools_list_and_call(self):
+    def test_cli_create_and_inspect(self):
         with tempfile.TemporaryDirectory() as d:
             out = str(Path(d) / "x.docx")
-            proc = subprocess.Popen(
-                [sys.executable, str(SERVER)], stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                text=True, encoding="utf-8",
-            )
-            try:
-                rpc(proc, {"jsonrpc": "2.0", "id": 1, "method": "initialize",
-                           "params": {"protocolVersion": "2024-11-05",
-                                      "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}})
-                listing = rpc(proc, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-                self.assertEqual({t["name"] for t in listing["result"]["tools"]}, EXPECTED_TOOLS)
-                called = rpc(proc, {
-                    "jsonrpc": "2.0", "id": 3, "method": "tools/call",
-                    "params": {"name": "word_create", "arguments": {
-                        "output": out,
-                        "blocks": [{"type": "heading", "level": 1, "text": "验收"}],
-                    }},
-                })
-                self.assertFalse(called["result"]["isError"])
-                self.assertTrue(Path(out).exists())
-            finally:
-                proc.terminate()
-                proc.wait(timeout=5)
-                for stream in (proc.stdin, proc.stdout, proc.stderr):
-                    if stream is not None:
-                        stream.close()
+            created = run_cli("word_create", "--json", json.dumps({
+                "output": out,
+                "blocks": [{"type": "heading", "level": 1, "text": "验收"}],
+            }))
+            self.assertEqual(created.returncode, 0, created.stderr)
+            check = cli_json("word_inspect", "--json", json.dumps({"path": out}))
+            self.assertEqual(check["outline"][0]["text"], "验收")
 
     def test_manual_and_workbook_flow(self):
         with tempfile.TemporaryDirectory() as d:

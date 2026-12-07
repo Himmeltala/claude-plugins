@@ -1,3 +1,10 @@
+# @Author: Himmeltala
+# @Date: 2026-12-02 09:43:25
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:30:57
+# @FilePath: \plugins\office\cli\excel\__init__.py
+# @Description: Excel 工具与注册表导出。
+
 from __future__ import annotations
 
 from excel.registry import TOOLS

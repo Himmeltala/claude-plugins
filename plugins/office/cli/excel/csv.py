@@ -1,3 +1,10 @@
+# @Author: Himmeltala
+# @Date: 2026-12-02 09:43:25
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:30:57
+# @FilePath: \plugins\office\cli\excel\csv.py
+# @Description: 工作簿与 CSV、TSV 的导入导出。
+
 from __future__ import annotations
 import csv
 import io

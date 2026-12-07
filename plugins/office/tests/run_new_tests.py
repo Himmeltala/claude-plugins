@@ -1,3 +1,10 @@
+# @Author: Himmeltala
+# @Date: 2026-12-04 10:09:41
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:30:57
+# @FilePath: \plugins\office\tests\run_new_tests.py
+# @Description: 用命令行工具跑一遍新增场景并保存输出。
+
 # 针对 v0.6.0 新增/修复行为的定向测试。
 import json
 import shutil
@@ -7,7 +14,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 OUT = HERE / "out_new"
-SCRIPT = HERE / "mcp_call.py"
+SCRIPT = HERE / "cli_call.py"
 PY = sys.executable
 SAMPLES = HERE / "samples"
 

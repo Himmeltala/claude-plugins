@@ -1,11 +1,23 @@
 ---
 name: word-documents
-description: 用 MCP 生成或修改 Word 文档：检查结构、整篇生成、Markdown 转 docx、占位符填充、表格填充。触发词：Word、docx、文档、手册、报告、说明书、通知、模板填充。
+description: 用命令行工具生成或修改 Word 文档：检查结构、整篇生成、Markdown 转 docx、占位符填充、表格填充。触发词：Word、docx、文档、手册、报告、说明书、通知、模板填充。
 ---
 
 # Word 文档
 
-用 `docs` MCP 处理 docx。基础排版交给工具，特殊模板排版写专用脚本。
+用本插件 `cli/office.py` 处理 docx。基础排版交给工具，特殊模板排版写专用脚本。
+
+## 调用方式
+
+技能目录上两级是插件根，脚本在 `<插件根>/cli/office.py`。
+
+```bash
+python3 <插件根>/cli/office.py word_inspect --json '{"path":"/abs/a.docx"}'
+python3 <插件根>/cli/office.py list                 # 工具清单
+python3 <插件根>/cli/office.py schema word_create    # 参数 schema
+```
+
+参数用 `--json '<JSON>'`、`--args-file <文件>`，或不传时从 stdin 读。成功写 JSON 到 stdout；失败写 stderr，退出码 1。`--pretty` 格式化输出。
 
 ## 读取规则
 
@@ -16,7 +28,7 @@ description: 用 MCP 生成或修改 Word 文档：检查结构、整篇生成�
 
 ## 输出位置
 
-交付物写到 `~/docs/<项目名称>/<日期>/<文件名>.docx`。日期用当天，格式 `YYYY-MM-DD`；目录不存在先建。MCP 只接收路径，不判断项目归属。
+交付物写到 `~/docs/<项目名称>/<日期>/<文件名>.docx`。日期用当天，格式 `YYYY-MM-DD`；目录不存在先建。工具只接收路径，不判断项目归属。
 
 ## 选工具
 

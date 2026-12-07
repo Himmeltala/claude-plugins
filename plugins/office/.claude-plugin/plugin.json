@@ -1,8 +1,8 @@
 {
   "name": "office",
-  "version": "0.6.0",
-  "description": "Word 与 Excel 通用 MCP：结构检查、整篇生成、模板填充、局部编辑、格式写入与数据统计。",
+  "version": "0.7.0",
+  "description": "Word 与 Excel 命令行工具：结构检查、整篇生成、模板填充、局部编辑、格式写入与数据统计。",
   "author": {"name": "Himmeltala"},
-  "keywords": ["office", "word", "docx", "excel", "xlsx", "mcp"],
+  "keywords": ["office", "word", "docx", "excel", "xlsx", "cli"],
   "license": "UNLICENSED"
 }

@@ -1,6 +1,6 @@
 # office
 
-Word 与 Excel 通用 MCP。提供基础接口，避免每次为写文档重写脚本；特殊排版与数据规则仍由 AI 按需写脚本。
+Word 与 Excel 命令行工具。提供基础接口，避免每次为写文档重写脚本；特殊排版与数据规则仍由 AI 按需写脚本。
 
 ## 依赖
 
@@ -9,19 +9,32 @@ Word 与 Excel 通用 MCP。提供基础接口，避免每次为写文档重写�
 - openpyxl 3.1.5
 - Pillow（保留 xlsx 图片时需要）
 
-不依赖官方 mcp SDK，协议层用标准库手写。安装插件前先确认依赖：
+不需要 MCP SDK。安装插件前先确认依赖：
 
 ```bash
 python3 -c "import docx, openpyxl, PIL; print('ok')"
 ```
 
-缺依赖时 MCP 服务启动即退出，stderr 写明缺的是 Word 还是 Excel；不会带病提供半个工具集。
+缺依赖时脚本启动即退出，stderr 写明缺的是 Word 还是 Excel；不会带病提供半个工具集。
 
 ## 安装
 
 ```bash
 claude plugin install office@himmeltala-claude-plugins
 ```
+
+## 用法
+
+脚本是插件根目录下的 `cli/office.py`：
+
+```bash
+python3 cli/office.py list                  # 工具清单
+python3 cli/office.py schema word_create    # 某个工具的参数 schema
+python3 cli/office.py word_inspect --json '{"path":"/abs/a.docx"}'
+python3 cli/office.py excel_read --args-file args.json --pretty
+```
+
+参数来源优先级：`--args-file` > `--json` > stdin。成功时结果 JSON 写到 stdout，退出码 0；参数或工具错误写 stderr，退出码 1。
 
 ## 工具
 
@@ -48,18 +61,19 @@ claude plugin install office@himmeltala-claude-plugins
 
 ## Skills
 
-- `word-documents`：Word 任务选工具、读取授权、输出路径与边界。
-- `excel-workbooks`：Excel 任务选工具、读取授权、数据规则与丢失检查。
+- `word-documents`：Word 任务选工具、调用方式、读取授权、输出路径与边界。
+- `excel-workbooks`：Excel 任务选工具、调用方式、读取授权、数据规则与丢失检查。
 
 ## 实现
 
 ```
-mcp/
+cli/
   common.py       参数校验、FileTarget、原子保存
   word/           inspect / create / markdown / template / edit / extract
   excel/          inspect / create / write / edit / csv / format
   log.py          JSON Lines 日志、脱敏与轮转
-  server.py       JSON-RPC、注册表与异常边界
+  runner.py       注册表、执行、日志与异常边界
+  office.py       CLI 入口
 ```
 
 每个能力一个模块，schema 在 `registry.py`，操作枚举与 handler 共用 `constants.py`。参数错误原样返回；未预期异常只回通用文案，traceback 进 stderr。
@@ -67,7 +81,7 @@ mcp/
 开发约定：
 
 - `registry.py` 是工具清单唯一事实源。增删工具后，同步 README 与两个 SKILL.md 的表格。
-- 入口固定为 `mcp/server.py`。`mcp/` 内用顶层导入（如 `import common`），依赖脚本目录进入 `sys.path`；不要从其他位置导入，也不要移动入口。
+- 入口固定为 `cli/office.py`。`cli/` 内用顶层导入（如 `import common`），依赖脚本目录进入 `sys.path`；不要从其他位置导入，也不要移动入口。
 - 写入后的验证由调用方读回完成，服务端不缓存文档内容。
 
 ## 日志

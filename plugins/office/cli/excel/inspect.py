@@ -1,3 +1,10 @@
+# @Author: Himmeltala
+# @Date: 2026-12-02 09:43:25
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:30:57
+# @FilePath: \plugins\office\cli\excel\inspect.py
+# @Description: 查看工作簿结构，读取区域数据并统计概况。
+
 from __future__ import annotations
 from datetime import date, datetime, time
 

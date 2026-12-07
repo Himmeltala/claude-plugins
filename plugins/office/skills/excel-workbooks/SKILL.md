@@ -1,11 +1,23 @@
 ---
 name: excel-workbooks
-description: 用 MCP 处理 Excel 工作簿：检查结构、读取样本、新建、按模板写行、局部写区域。触发词：Excel、xlsx、表格、模板、测试用例表、数据导出。
+description: 用命令行工具处理 Excel 工作簿：检查结构、读取样本、新建、按模板写行、局部写区域。触发词：Excel、xlsx、表格、模板、测试用例表、数据导出。
 ---
 
 # Excel 工作簿
 
-用 `docs` MCP 处理 xlsx。只做基础读写，数据口径由用户决定。
+用本插件 `cli/office.py` 处理 xlsx。只做基础读写，数据口径由用户决定。
+
+## 调用方式
+
+技能目录上两级是插件根，脚本在 `<插件根>/cli/office.py`。
+
+```bash
+python3 <插件根>/cli/office.py excel_inspect --json '{"path":"/abs/a.xlsx"}'
+python3 <插件根>/cli/office.py list                  # 工具清单
+python3 <插件根>/cli/office.py schema excel_read     # 参数 schema
+```
+
+参数用 `--json '<JSON>'`、`--args-file <文件>`，或不传时从 stdin 读。成功写 JSON 到 stdout；失败写 stderr，退出码 1。`--pretty` 格式化输出。
 
 ## 读取规则
 

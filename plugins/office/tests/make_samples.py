@@ -1,3 +1,10 @@
+# @Author: Himmeltala
+# @Date: 2026-12-04 10:09:41
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:30:57
+# @FilePath: \plugins\office\tests\make_samples.py
+# @Description: 生成测试用 docx 与 xlsx 样本。
+
 # 生成 office 插件测试样本：一个带样式/表格/多 sheet 的 docx 与 xlsx。
 from pathlib import Path
 

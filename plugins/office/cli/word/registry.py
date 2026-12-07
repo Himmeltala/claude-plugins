@@ -1,3 +1,10 @@
+# @Author: Himmeltala
+# @Date: 2026-12-02 09:43:25
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:30:57
+# @FilePath: \plugins\office\cli\word\registry.py
+# @Description: Word 工具 schema 与 handler 注册表。
+
 from __future__ import annotations
 
 from word.constants import (

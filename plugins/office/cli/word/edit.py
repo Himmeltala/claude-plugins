@@ -1,3 +1,10 @@
+# @Author: Himmeltala
+# @Date: 2026-12-02 09:43:25
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:30:57
+# @FilePath: \plugins\office\cli\word\edit.py
+# @Description: 编辑已有文档：替换文字、插入删除段落、删除表格。
+
 from __future__ import annotations
 import re
 import common

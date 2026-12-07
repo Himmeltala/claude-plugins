@@ -1,3 +1,10 @@
+# @Author: Himmeltala
+# @Date: 2026-12-02 09:43:25
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:30:57
+# @FilePath: \plugins\office\cli\word\blocks.py
+# @Description: 文档内容块渲染：封面、标题、段落、列表、表格、代码与目录。
+
 from __future__ import annotations
 from docx import Document
 from docx.enum.section import WD_ORIENT
