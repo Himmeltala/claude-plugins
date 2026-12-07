@@ -50,6 +50,10 @@ MCP 服务名 `db`，工具前缀 `db_`。连接信息随调用传，不依赖�
 7. LOB 列默认最多返回 100000 字符/字节，超出有截断标记；需要更多用 `maxLobChars`
 8. 返回的时间是 `yyyy-MM-dd HH:mm:ss[.fff]`、日期是 `yyyy-MM-dd`，两个库格式一致，可直接比较或入库
 
+## 查询结果截图（证据）
+
+把查询结果截图发给别人（缺陷评论、测试记录、文档）时：一条查询一张图，干净网格，不要图内标题/说明，不要把多个查询拼在一起。标注是用 browser 插件的 `browser_screenshot_marked` 在干净截图上画红框（目标 `id="mark"`，`numbered: false`，不传 `label`），不是往页面里写文字。生成器与模板见 `references/evidence-screenshot.md`。
+
 ## 只读与安全边界
 
 - `db_query` 在 SQL 预检层拦截写语句（INSERT/UPDATE/DELETE/DDL 及 `SELECT INTO` 等），放进 `db_query` 会直接报错，不会执行。

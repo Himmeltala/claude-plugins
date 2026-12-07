@@ -1,0 +1,40 @@
+# 查询结果证据截图
+
+把查询结果发给别人（缺陷评论、测试记录、分析文档）需要截图时，按本规范。
+
+## 规则
+
+1. **一条查询一张图**。不要把多个查询拼在一张图里，不要做"标题 + 说明 + 表格"的合成页。
+2. **干净网格**。只保留数据库客户端风格的内容：顶部一个表名标签（`表名 @库名 (主机:端口)`），下面是字段表头和结果行。不要图内标题、不要说明文字。
+3. **标注 = 画框，不是写字**。用 browser 插件的 `browser_screenshot_marked` 在干净截图上画红框，框住关键行或关键值（目标元素给 `id="mark"`，`numbered: false`，不传 `label`）。不要往 HTML 里塞"某某问题"之类的文字。
+4. 文字说明放评论/文档正文，简短一句；图里只有数据。
+
+## 流程
+
+1. `db_query` / `db_execute` 拿到结果行。
+2. 用本目录 `../assets/db_query_shot.py` 生成 HTML（JSON 指定 tab、columns、rows、mark、out）。
+3. browser 插件打开 `file://...html`。
+4. `browser_screenshot_marked`：`marks: [{selector: "#mark", color: "#ff0000"}]`，`numbered: false`，`fullPage: true`，保存 PNG。
+5. 上传/嵌入时每张图单独引用。
+
+## 生成器
+
+`../assets/db_query_shot.py`：
+
+```bash
+python3 -I db_query_shot.py spec.json
+```
+
+spec 示例：
+
+```json
+{
+  "tab": "tb_ammo_history @scwlw20261201 (11.1.101.80:7012)",
+  "columns": ["direction", "stockState", "allocationId", "COUNT(*)"],
+  "rows": [[1, 1, 1201, 20]],
+  "mark": 0,
+  "out": "/tmp/query.html"
+}
+```
+
+样式模板见 `../assets/db_query_shot_template.html`，可直接改成其他字段。
