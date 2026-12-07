@@ -1,13 +1,13 @@
 ---
 name: header-comment
-description: 新建或修改任意语言的源文件，需要补齐或更新文件头注释时使用。所有语言共用同一套六字段，只是注释符号随语言变。触发词：文件头注释、头文件注释、补个文件头、加文件头、类头注释、类头 Javadoc、@Author 写谁、@Date、@LastEditors、@LastEditTime、@FilePath、@Description、文件头怎么写、新建文件要加头吗。
+description: 新建或修改源文件，需要补齐或更新文件头注释时使用。除 Java 外的语言共用同一套六字段，只是注释符号随语言变；Java 不写文件头注释。触发词：文件头注释、头文件注释、补个文件头、加文件头、@Author 写谁、@Date、@LastEditors、@LastEditTime、@FilePath、@Description、文件头怎么写、新建文件要加头吗。
 argument-hint: "[要处理的文件或目录]"
 allowed-tools: [Read, Edit, Write, Grep, Glob, Bash]
 ---
 
 # 文件头注释规范
 
-所有语言同一套六字段，顺序固定、缺一不可。各语言只换注释符号与放置位置，字段名与规则不变。
+除 Java 外的语言共用同一套六字段，顺序固定、缺一不可。各语言只换注释符号与放置位置，字段名与规则不变。Java 不写文件头注释，也不把这些字段并入类 Javadoc。
 
 ```
 @Author: <仓库配置的作者>
@@ -32,7 +32,7 @@ allowed-tools: [Read, Edit, Write, Grep, Glob, Bash]
 
 | 语言或文件 | 包裹符号 | 位置 |
 |---|---|---|
-| Java | `/** ... */` | 类声明前，每个顶层类一块 |
+| Java | 不写 | 不处理，已有的独立头块删掉 |
 | JS、TS、CSS | `/* ... */` | 文件首行 |
 | HTML、Vue | `<!-- ... -->` | 文件首行 |
 | 其他语言 | 该语言的块注释；没有块注释就用连续行注释 | 文件首行或类/模块声明前 |
@@ -46,18 +46,6 @@ allowed-tools: [Read, Edit, Write, Grep, Glob, Bash]
  * @FilePath: \src\App.vue
  * @Description: <一句话描述文件职责>
 -->
-```
-
-```java
-/**
- * @Author: 张三
- * @Date: 2026-07-14 01:46:05
- * @LastEditors: 张三
- * @LastEditTime: 2026-08-05 08:48:17
- * @FilePath: \src\main\java\com\example\RemindMessageService.java
- * @Description: 提醒消息服务，负责未读数量统计与标记已读
- */
-public class RemindMessageService {
 ```
 
 ```js
@@ -80,8 +68,23 @@ public class RemindMessageService {
 # @Description: 校验插件清单
 ```
 
+## 一键脚本
+
+补头、更新头不要手写脚本，用本技能自带的 `scripts/header_comment.py`。
+
+```bash
+python3 scripts/header_comment.py <文件或目录>... [--author NAME] [--desc-map desc.json] [--date-map date.json] [--dry-run] [--now "YYYY-MM-DD HH:MM:SS"]
+```
+
+- 目录批量先加 `--dry-run` 看清单，确认后再跑。
+- `Description` 脚本无法推断：文件少用 `--desc "…"`，批量用 `--desc-map desc.json`，键是相对仓库根的路径（如 `src/App.vue`）。不传则留空。
+- 作者默认取仓库 `git config user.name`；创建时间取 git 首个提交，`LastEditTime` 取当前时间。文件搬过目录、git 追不到旧历史时，用 `--date-map date.json` 按路径指定 `Date`。
+- 已有完整六字段只改 `LastEditors`、`LastEditTime`；缺字段按原值补全；没有头才整块插入。重复执行不会重复插入头。
+- Java 文件跳过，不写也不改。HTML、Vue 在文件首行；Python、Shell 在 shebang 之后；其余按语言注释符插在首行。
+
 ## 注意
 
-- 六个标签不是标准 Javadoc 标签，Java 项目跑 `javadoc` 会报 unknown tag；项目不产出 Javadoc、只做 IDE 内查看时无影响。
+- Java 不写文件头注释，不并入类 Javadoc；见到独立头块就删掉，类 Javadoc 保持原样。
+- 六个标签不是标准 Javadoc 标签，只在非 Java 文件里用。
 - 文件头只回答"谁建的、谁最后改的、文件在哪、干什么"，不写业务口径与调用关系，那些放类内注释。
 - 更新只按现有值改，不重写别人的作者与时间。
