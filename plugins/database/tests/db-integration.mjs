@@ -1,3 +1,11 @@
+/*
+ * @Author: Himmeltala
+ * @Date: 2026-12-02 13:21:13
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-07 21:23:43
+ * @FilePath: \plugins\database\tests\db-integration.mjs
+ * @Description: 数据库 MCP 集成测试，覆盖 MySQL 与虚谷真实连接。
+ */
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import process from 'node:process'

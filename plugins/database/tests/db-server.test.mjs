@@ -1,3 +1,11 @@
+/*
+ * @Author: Himmeltala
+ * @Date: 2026-12-02 13:02:41
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-07 21:23:43
+ * @FilePath: \plugins\database\tests\db-server.test.mjs
+ * @Description: 数据库 MCP 协议单元测试，覆盖工具列表、错误处理与结果截断。
+ */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
