@@ -1,7 +1,7 @@
 # @Author: Himmeltala
 # @Date: 2026-11-30 11:00:33
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:30:57
+# @LastEditTime: 2026-12-07 21:52:41
 # @FilePath: \plugins\office\cli\common.py
 # @Description: 参数校验、文件目标与原子保存等公共工具。
 

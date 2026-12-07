@@ -1,3 +1,10 @@
+# @Author: Himmeltala
+# @Date: 2026-11-18 14:55:27
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:52:41
+# @FilePath: \plugins\session-renamer\hooks\scripts\clean-title.py
+# @Description: 清洗后台生成的标题
+
 # 把模型返回的那段文字收拾成能直接当标题用的一行。
 #
 # 模型再怎么说“只输出标题”，也可能带回引号、加粗、句号、或者前面挂一句“标题：”。

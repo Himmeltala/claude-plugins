@@ -1,4 +1,12 @@
 #!/usr/bin/env bash
+
+# @Author: Himmeltala
+# @Date: 2026-09-28 13:13:19
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:52:41
+# @FilePath: \plugins\commit-guarding\tests\git-commit-guard.test.sh
+# @Description: git 提交护栏的测试
+
 # git-commit-guard.sh 的验收测试。每次跑都重建 /tmp/gitguard 下的临时仓库，
 # 造出「落后远端」「与远端分叉」「本地领先」等真实状态，不碰任何真实工作副本。
 #

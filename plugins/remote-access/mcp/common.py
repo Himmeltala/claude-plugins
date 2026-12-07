@@ -1,11 +1,10 @@
-"""
- * @Description: 远程主机配置、参数校验、命令执行与端口探测
- * @Author: Himmeltala
- * @Date: 2026-12-01
- * @LastEditors: Himmeltala
- * @LastEditTime: 2026-12-01
- * @FilePath: /plugins/remote-access/mcp/common.py
-"""
+# @Author: Himmeltala
+# @Date: 2026-12-01 11:56:58
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:52:41
+# @FilePath: \plugins\remote-access\mcp\common.py
+# @Description: 远程主机配置、参数校验、命令执行与端口探测
+
 from __future__ import annotations
 
 import hashlib

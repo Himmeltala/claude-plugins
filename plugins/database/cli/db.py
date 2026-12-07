@@ -2,7 +2,7 @@
 # @Author: Himmeltala
 # @Date: 2026-11-27 16:04:07
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:36:14
+# @LastEditTime: 2026-12-07 21:52:41
 # @FilePath: \plugins\database\cli\db.py
 # @Description: 数据库命令行入口，通过 Java JDBC 桥执行 MySQL 与虚谷的查询、DDL、表结构与连接管理。
 

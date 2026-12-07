@@ -1,4 +1,12 @@
 #!/usr/bin/env bash
+
+# @Author: Himmeltala
+# @Date: 2026-09-23 18:37:49
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:52:41
+# @FilePath: \plugins\commit-guarding\hooks\scripts\svn-commit-guard.sh
+# @Description: svn 提交钩子拦截校验
+
 # PreToolUse 闸门，管两件事：
 #   1. 提交信息必须是一行，且带规定的类型前缀
 #   2. 工作副本落后于服务器、或存在未解决冲突时，拦下 `svn commit`

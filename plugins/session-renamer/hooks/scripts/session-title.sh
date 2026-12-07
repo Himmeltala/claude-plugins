@@ -1,4 +1,12 @@
 #!/usr/bin/env bash
+
+# @Author: Himmeltala
+# @Date: 2026-11-18 14:55:27
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:52:41
+# @FilePath: \plugins\session-renamer\hooks\scripts\session-title.sh
+# @Description: 用户提交消息时回填并触发标题生成
+
 # UserPromptSubmit 钩子：把上一次在后台生成好的标题回填给会话，顺手决定要不要再生成一次。
 #
 # 为什么分前后台：生成标题要起一次模型调用，实测三秒上下。钩子是用户按下回车之后

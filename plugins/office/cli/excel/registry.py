@@ -1,7 +1,7 @@
 # @Author: Himmeltala
 # @Date: 2026-12-02 09:43:25
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:30:57
+# @LastEditTime: 2026-12-07 21:52:41
 # @FilePath: \plugins\office\cli\excel\registry.py
 # @Description: Excel 工具 schema 与 handler 注册表。
 

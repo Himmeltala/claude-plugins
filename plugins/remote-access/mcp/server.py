@@ -1,11 +1,10 @@
-"""
- * @Description: remote-access MCP 服务，JSON-RPC over stdio
- * @Author: Himmeltala
- * @Date: 2026-12-01
- * @LastEditors: Himmeltala
- * @LastEditTime: 2026-12-02
- * @FilePath: /plugins/remote-access/mcp/server.py
-"""
+# @Author: Himmeltala
+# @Date: 2026-11-30 11:00:33
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:52:41
+# @FilePath: \plugins\remote-access\mcp\server.py
+# @Description: remote-access MCP 服务，JSON-RPC over stdio
+
 from __future__ import annotations
 
 import json

@@ -1,7 +1,7 @@
 # @Author: Himmeltala
 # @Date: 2026-12-02 13:21:13
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:36:14
+# @LastEditTime: 2026-12-07 21:52:41
 # @FilePath: \plugins\database\tests\db_integration.py
 # @Description: 数据库 CLI 集成测试，覆盖 MySQL 与虚谷真实连接。
 import json

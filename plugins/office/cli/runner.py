@@ -1,7 +1,7 @@
 # @Author: Himmeltala
 # @Date: 2026-12-07 21:27:00
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:30:57
+# @LastEditTime: 2026-12-07 21:52:41
 # @FilePath: \plugins\office\cli\runner.py
 # @Description: 工具注册与执行入口，供 CLI 调用，负责日志与错误收敛。
 

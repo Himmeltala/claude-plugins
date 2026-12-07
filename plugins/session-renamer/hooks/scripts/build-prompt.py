@@ -1,3 +1,10 @@
+# @Author: Himmeltala
+# @Date: 2026-11-18 14:55:27
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:52:41
+# @FilePath: \plugins\session-renamer\hooks\scripts\build-prompt.py
+# @Description: 拼装标题生成的提示词
+
 # 从 transcript 里摘出首条提问和最近若干轮对话，拼成给模型的概括指令。
 #
 # 只留普通文本：工具调用、工具结果、系统提示、侧链（子代理）对话全部扔掉，它们既长又

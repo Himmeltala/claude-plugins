@@ -1,7 +1,7 @@
 # @Author: Himmeltala
 # @Date: 2026-12-02 09:43:25
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:30:57
+# @LastEditTime: 2026-12-07 21:52:41
 # @FilePath: \plugins\office\cli\excel\format.py
 # @Description: 给区域写入字体、填充、边框、对齐与行列尺寸。
 

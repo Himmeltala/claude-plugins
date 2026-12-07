@@ -1,4 +1,12 @@
 #!/usr/bin/env bash
+
+# @Author: Himmeltala
+# @Date: 2026-11-18 14:55:27
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:52:41
+# @FilePath: \plugins\session-renamer\hooks\scripts\hook-common.sh
+# @Description: 会话标题钩子的共用函数
+
 # 钩子与 worker 共用的部分：路径、钩子输入解析、状态文件读写、从 transcript 取已有标题。
 #
 # 状态按会话分开存，一个会话一个文件，内容是 key=value 一行一项。不存 JSON，

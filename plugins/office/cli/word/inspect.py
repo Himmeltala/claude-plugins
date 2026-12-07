@@ -1,7 +1,7 @@
 # @Author: Himmeltala
 # @Date: 2026-12-02 09:43:25
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:30:57
+# @LastEditTime: 2026-12-07 21:52:41
 # @FilePath: \plugins\office\cli\word\inspect.py
 # @Description: 查看 docx 结构：样式、大纲、表格、节与属性。
 

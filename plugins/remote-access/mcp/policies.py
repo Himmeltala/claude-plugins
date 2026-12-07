@@ -1,11 +1,10 @@
-"""
- * @Description: 传输策略：覆盖保护、回退判定与超时上限
- * @Author: Himmeltala
- * @Date: 2026-12-02
- * @LastEditors: Himmeltala
- * @LastEditTime: 2026-12-02
- * @FilePath: /plugins/remote-access/mcp/policies.py
-"""
+# @Author: Himmeltala
+# @Date: 2026-12-02 09:33:14
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:52:41
+# @FilePath: \plugins\remote-access\mcp\policies.py
+# @Description: 传输策略：覆盖保护、回退判定与超时上限
+
 from __future__ import annotations
 
 from common import HostConfig, ToolError

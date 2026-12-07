@@ -2,7 +2,7 @@
 # @Author: Himmeltala
 # @Date: 2026-12-07 21:27:00
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:30:57
+# @LastEditTime: 2026-12-07 21:52:41
 # @FilePath: \plugins\office\cli\office.py
 # @Description: Office 命令行入口：列出工具、查看参数 schema、调用 Excel/Word 工具。
 

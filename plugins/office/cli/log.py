@@ -1,7 +1,7 @@
 # @Author: Himmeltala
 # @Date: 2026-12-02 09:33:14
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:30:57
+# @LastEditTime: 2026-12-07 21:52:41
 # @FilePath: \plugins\office\cli\log.py
 # @Description: Office 工具调用日志：脱敏、轮转与惰性初始化。
 

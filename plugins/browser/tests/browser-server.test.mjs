@@ -1,3 +1,12 @@
+/*
+ * @Author: Himmeltala
+ * @Date: 2026-12-02 13:19:31
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-07 21:52:41
+ * @FilePath: \plugins\browser\tests\browser-server.test.mjs
+ * @Description: 浏览器服务工具的单元测试
+ */
+
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

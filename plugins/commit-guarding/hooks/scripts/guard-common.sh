@@ -1,4 +1,12 @@
 #!/usr/bin/env bash
+
+# @Author: Himmeltala
+# @Date: 2026-10-15 14:48:12
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:52:41
+# @FilePath: \plugins\commit-guarding\hooks\scripts\guard-common.sh
+# @Description: 提交护栏共用的规则与输出函数
+
 # svn 与 git 两份闸门共用的部分：钩子输入解析、提交信息取值与校验、提示输出。
 #
 # 判据不在这里：svn 的落后与冲突读 `svn status --xml -u`，git 的落后读 `git ls-remote`，

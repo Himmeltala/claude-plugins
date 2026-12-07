@@ -1,7 +1,7 @@
 # @Author: Himmeltala
 # @Date: 2026-12-02 13:02:41
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:36:14
+# @LastEditTime: 2026-12-07 21:52:41
 # @FilePath: \plugins\database\tests\db_cli_test.py
 # @Description: 数据库 CLI 单元测试，覆盖命令清单、连接解析、连接文件管理与错误处理。
 import json

@@ -1,11 +1,10 @@
-"""
- * @Description: SSH/SCP 传输：命令执行、文件传输、远端路径探测与建目录
- * @Author: Himmeltala
- * @Date: 2026-12-02
- * @LastEditors: Himmeltala
- * @LastEditTime: 2026-12-02
- * @FilePath: /plugins/remote-access/mcp/ssh_transport.py
-"""
+# @Author: Himmeltala
+# @Date: 2026-12-02 09:33:14
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:52:41
+# @FilePath: \plugins\remote-access\mcp\ssh_transport.py
+# @Description: SSH/SCP 传输：命令执行、文件传输、远端路径探测与建目录
+
 from __future__ import annotations
 
 import base64

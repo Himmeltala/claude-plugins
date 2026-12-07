@@ -1,7 +1,7 @@
 # @Author: Himmeltala
 # @Date: 2026-12-02 13:27:21
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:30:57
+# @LastEditTime: 2026-12-07 21:52:41
 # @FilePath: \plugins\office\tests\test_cli.py
 # @Description: CLI、注册表、日志与端到端测试。
 

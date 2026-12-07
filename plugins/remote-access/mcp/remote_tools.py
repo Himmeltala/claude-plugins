@@ -1,11 +1,10 @@
-"""
- * @Description: MCP 工具层：入参解析、传输编排与工具 schema
- * @Author: Himmeltala
- * @Date: 2026-12-01
- * @LastEditors: Himmeltala
- * @LastEditTime: 2026-12-02
- * @FilePath: /plugins/remote-access/mcp/remote_tools.py
-"""
+# @Author: Himmeltala
+# @Date: 2026-12-01 11:56:58
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:52:41
+# @FilePath: \plugins\remote-access\mcp\remote_tools.py
+# @Description: MCP 工具层：入参解析、传输编排与工具 schema
+
 from __future__ import annotations
 
 import os

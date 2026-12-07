@@ -1,11 +1,10 @@
-"""
- * @Description: SSH 本地端口转发（-L）进程管理
- * @Author: Himmeltala
- * @Date: 2026-12-03
- * @LastEditors: Himmeltala
- * @LastEditTime: 2026-12-03
- * @FilePath: /plugins/remote-access/mcp/tunnels.py
-"""
+# @Author: Himmeltala
+# @Date: 2026-12-03 19:21:46
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:52:41
+# @FilePath: \plugins\remote-access\mcp\tunnels.py
+# @Description: SSH 本地端口转发（-L）进程管理
+
 from __future__ import annotations
 
 import atexit

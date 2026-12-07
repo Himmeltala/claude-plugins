@@ -1,4 +1,12 @@
 #!/usr/bin/env bash
+
+# @Author: Himmeltala
+# @Date: 2026-11-18 14:55:27
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:52:41
+# @FilePath: \plugins\session-renamer\hooks\scripts\title-worker.sh
+# @Description: 后台调用 claude 生成会话标题
+
 # 在后台概括当前会话，把标题写进状态文件的 pending 字段，等下一次提问由钩子回填。
 #
 # 由 session-title.sh 脱离父进程拉起，用完即退。整个流程只有三步：从 transcript 取一段

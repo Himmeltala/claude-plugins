@@ -1,3 +1,12 @@
+/*
+ * @Author: Himmeltala
+ * @Date: 2026-12-02 22:42:28
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-07 21:52:41
+ * @FilePath: \plugins\browser\tests\browser-instances.test.mjs
+ * @Description: 浏览器实例并发与关闭的单元测试
+ */
+
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'

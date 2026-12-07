@@ -3,7 +3,7 @@
 # @Author: Himmeltala
 # @Date: 2026-12-07 16:05:31
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:36:14
+# @LastEditTime: 2026-12-07 21:52:41
 # @FilePath: \plugins\database\cli\db_query_shot.py
 # @Description: 数据库查询结果截图页生成器，按 JSON 规格输出 Navicat 风格 HTML。
 

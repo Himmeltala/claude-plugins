@@ -1,7 +1,7 @@
 # @Author: Himmeltala
 # @Date: 2026-12-04 10:09:41
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:30:57
+# @LastEditTime: 2026-12-07 21:52:41
 # @FilePath: \plugins\office\tests\cli_call.py
 # @Description: 测试辅助：用 CLI 调用一个工具并回显结果。
 

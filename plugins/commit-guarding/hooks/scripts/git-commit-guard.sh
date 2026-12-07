@@ -1,4 +1,12 @@
 #!/usr/bin/env bash
+
+# @Author: Himmeltala
+# @Date: 2026-09-28 13:13:19
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:52:41
+# @FilePath: \plugins\commit-guarding\hooks\scripts\git-commit-guard.sh
+# @Description: git 提交钩子拦截校验
+
 # PreToolUse 闸门，管两件事：
 #   1. 提交信息必须是一行，且带规定的类型前缀
 #   2. 本地落后或分叉于远端时，拦下 `git commit` 与 `git push`

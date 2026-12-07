@@ -1,4 +1,12 @@
 #!/usr/bin/env bash
+
+# @Author: Himmeltala
+# @Date: 2026-09-23 18:37:49
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:52:41
+# @FilePath: \plugins\commit-guarding\tests\svn-commit-guard.test.sh
+# @Description: svn 提交护栏的测试
+
 # svn-commit-guard.sh 的验收测试。每次跑都重建 /tmp/svnguard 下的临时版本库，
 # 造出「落后服务器」「冲突未解决」等真实状态，不碰任何真实工作副本。
 #

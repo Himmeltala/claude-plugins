@@ -1,11 +1,10 @@
-"""
- * @Description: SMB 传输：smbclient 文件上传下载、目录列表、路径映射与建目录
- * @Author: Himmeltala
- * @Date: 2026-12-02
- * @LastEditors: Himmeltala
- * @LastEditTime: 2026-12-02
- * @FilePath: /plugins/remote-access/mcp/smb_transport.py
-"""
+# @Author: Himmeltala
+# @Date: 2026-12-02 09:33:14
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:52:41
+# @FilePath: \plugins\remote-access\mcp\smb_transport.py
+# @Description: SMB 传输：smbclient 文件上传下载、目录列表、路径映射与建目录
+
 from __future__ import annotations
 
 import os

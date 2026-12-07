@@ -2,9 +2,9 @@
 /*
  * @Author: zhengrenfu
  * @Date: 2026-11-27 15:48:35
- * @LastEditors: zhengrenfu
- * @LastEditTime: 2026-11-27 15:48:35
- * @FilePath: \plugins\testing\mcp\browser-server.mjs
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-07 21:52:41
+ * @FilePath: \plugins\browser\mcp\browser-server.mjs
  * @Description: 无头浏览器 MCP 服务，提供多实例、导航、点击、输入、下拉、翻页、截图、上传、存储、iframe、下载、弹窗与控制台采集工具。
  */
 import { spawn } from 'node:child_process'

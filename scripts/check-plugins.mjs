@@ -2,7 +2,7 @@
  * @Author: Himmeltala
  * @Date: 2026-10-29 16:02:00
  * @LastEditors: Himmeltala
- * @LastEditTime: 2026-11-06 16:00:00
+ * @LastEditTime: 2026-12-07 21:52:41
  * @FilePath: \scripts\check-plugins.mjs
  * @Description: 校验插件的 Claude 打包：清单与目录一致、技能可列出、提交闸门脚本可拦可放。
  */

@@ -1,11 +1,10 @@
-"""
- * @Description: 工具调用日志：脱敏、轮转与惰性初始化
- * @Author: Himmeltala
- * @Date: 2026-12-02
- * @LastEditors: Himmeltala
- * @LastEditTime: 2026-12-02
- * @FilePath: /plugins/remote-access/mcp/log.py
-"""
+# @Author: Himmeltala
+# @Date: 2026-12-02 09:33:14
+# @LastEditors: Himmeltala
+# @LastEditTime: 2026-12-07 21:52:41
+# @FilePath: \plugins\remote-access\mcp\log.py
+# @Description: 工具调用日志：脱敏、轮转与惰性初始化
+
 from __future__ import annotations
 
 import json

@@ -2,7 +2,7 @@
 # @Author: Himmeltala
 # @Date: 2026-12-07 21:40:00
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:39:46
+# @LastEditTime: 2026-12-07 21:53:51
 # @FilePath: \plugins\comment-conventions\cli\header_comment.py
 # @Description: 给源码文件补齐或更新六字段文件头注释，支持目录批量与 dry-run。
 """六字段文件头注释工具。
@@ -81,10 +81,22 @@ def creation_time(path, root, rel):
     return datetime.fromtimestamp(path.stat().st_mtime).strftime('%Y-%m-%d %H:%M:%S')
 
 
+def in_comment(line, kind):
+    """@FilePath 所在行必须真是注释行，避免把文档字符串里的字样当成头。"""
+    s = line.strip()
+    if kind == 'block':
+        return s.startswith(('*', '/*', '*/'))
+    if kind == 'html':
+        return s.startswith(('*', '<!--', '-->'))
+    prefix = '#' if kind == 'hash' else ('//' if kind == 'slash' else '--')
+    return s.startswith(prefix)
+
+
 def header_fields(lines, kind):
     """返回 (start, end, fields)；end 为尾后下标，没有头返回 None。"""
     limit = min(len(lines), 160)
-    idx = next((i for i in range(limit) if '@FilePath:' in lines[i]), None)
+    idx = next((i for i in range(limit)
+                if '@FilePath:' in lines[i] and in_comment(lines[i], kind)), None)
     if idx is None:
         return None
     if kind == 'block':
