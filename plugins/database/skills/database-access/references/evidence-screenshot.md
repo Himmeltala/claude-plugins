@@ -11,7 +11,7 @@
 
 ## 流程
 
-1. `db_query` / `db_execute` 拿到结果行。
+1. `query` / `execute` 拿到结果行。
 2. 用本目录 `../assets/db_query_shot.py` 生成 HTML（JSON 指定 tab、columns、rows、mark、theme、out；theme 为 dark 或 light，默认 dark）。
 3. browser 插件打开 `file://...html`。
 4. `browser_screenshot_marked`：`marks: [{selector: "#mark", color: "#ff0000"}]`，`numbered: false`，`fullPage: true`，保存 PNG。

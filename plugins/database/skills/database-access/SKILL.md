@@ -1,15 +1,27 @@
 ---
 name: database-access
-description: 通过 database MCP 连接 MySQL 或虚谷数据库，执行查询、建表、改表、DDL/DML，查看表、字段与 schema。用户要求查库、建表、看表结构、连数据库时使用。
+description: 通过命令行工具连接 MySQL 或虚谷数据库，执行查询、建表、改表、DDL/DML，查看表、字段与 schema。用户要求查库、建表、看表结构、连数据库时使用。
 ---
 
 # 数据库访问
 
-MCP 服务名 `db`，工具前缀 `db_`。连接信息随调用传，不依赖配置文件。
+用本插件 `cli/db.py` 访问数据库。连接信息随调用传，不依赖内存状态。
+
+## 调用方式
+
+技能目录上两级是插件根，脚本在 `<插件根>/cli/db.py`。
+
+```bash
+python3 <插件根>/cli/db.py list
+python3 <插件根>/cli/db.py schema query
+python3 <插件根>/cli/db.py query --json '{"host":"127.0.0.1","port":3306,"database":"app","user":"root","passwordEnv":"DB_PASS","sql":"SELECT 1"}'
+```
+
+参数用 `--json '<JSON>'`、`--args-file <文件>`，或不传时从 stdin 读。成功写 JSON 到 stdout；失败写 stderr，退出码 1。`--pretty` 格式化输出。
 
 ## 连接
 
-数据库执行类工具（`db_ping`、`db_query`、`db_execute`、`db_list_tables`、`db_describe_table`、`db_list_schemas`）接受这些参数。`db_add_connection` 直接给连接参数，`db_list_connections` 与 `db_remove_connection` 不用连接参数。
+执行类命令（`ping`、`query`、`execute`、`list-tables`、`describe-table`、`list-schemas`）接受这些参数。`add-connection` 直接给连接参数，`list-connections` 与 `remove-connection` 不用连接参数。
 
 - `connection`：已注册连接名（可选）
 - `type`：`mysql`（含 `mariadb`）或 `xugu`，默认 `mysql`
@@ -22,29 +34,29 @@ MCP 服务名 `db`，工具前缀 `db_`。连接信息随调用传，不依赖�
 三种用法：
 
 1. 每次调用直接带库信息，什么都不用准备。
-2. 先 `db_add_connection` 注册到内存，再按 `connection` 名引用；会话重启失效。传 `persist: true` 写入 `DB_CONFIG_FILE`，未设置时写 `~/.config/claude-database/connections.json`。
+2. 先 `add-connection` 写入配置文件，再按 `connection` 名引用。默认写 `DB_CONFIG_FILE`，未设置时写 `~/.config/claude-database/connections.json`（目录 700、文件 600）。
 3. 可选默认连接：`~/.claude/settings.json` 的 `env` 写 `DB_CONNECTIONS`，或 `DB_CONFIG_FILE` 指向 JSON。格式见 `references/connections.md`。
 
-## 工具
+## 命令
 
-| 工具 | 用途 |
+| 命令 | 用途 |
 |---|---|
-| `db_list_connections` | 列出连接（不含密码） |
-| `db_add_connection` | 注册连接；`persist: true` 写入配置文件 |
-| `db_remove_connection` | 移除内存中的连接；`persist: true` 连配置文件一起删 |
-| `db_ping` | 测连接、看产品与版本 |
-| `db_query` | 只读查询（SELECT/WITH/SHOW/EXPLAIN 等），写语句在执行前被拒；默认最多 200 行 |
-| `db_execute` | 单条 DDL/DML，自动提交；SELECT 也返回结果集，同样受 `maxRows` 限制 |
-| `db_list_tables` | 表与视图，附 `count` |
-| `db_describe_table` | 字段、类型、长度、可空、默认值；查不到时给 `note` |
-| `db_list_schemas` | schema 列表；MySQL 返回库名 |
+| `list-connections` | 列出连接（不含密码） |
+| `add-connection` | 注册连接并写入配置文件 |
+| `remove-connection` | 从配置文件删除连接 |
+| `ping` | 测连接、看产品与版本 |
+| `query` | 只读查询（SELECT/WITH/SHOW/EXPLAIN 等），写语句在执行前被拒；默认最多 200 行 |
+| `execute` | 单条 DDL/DML，自动提交；SELECT 也返回结果集，同样受 `maxRows` 限制 |
+| `list-tables` | 表与视图，附 `count` |
+| `describe-table` | 字段、类型、长度、可空、默认值；查不到时给 `note` |
+| `list-schemas` | schema 列表；MySQL 返回库名 |
 
 ## 使用顺序
 
-1. 有注册名时 `db_list_connections` 确认；直连可跳过
-2. `db_ping` 确认可用
-3. 只读优先：`db_query` / `db_list_tables` / `db_describe_table`
-4. 写操作前先 `SELECT` 确认影响范围；`db_execute` 执行 DDL/DML
+1. 有注册名时 `list-connections` 确认；直连可跳过
+2. `ping` 确认可用
+3. 只读优先：`query` / `list-tables` / `describe-table`
+4. 写操作前先 `SELECT` 确认影响范围；`execute` 执行 DDL/DML
 5. 大表查询带 `WHERE` 与 `maxRows`，不要全表拉取
 6. 返回 `truncated: true` 表示还有未取完的行，按 `maxRows` 分页继续；`maxRows` 上限 5000
 7. LOB 列默认最多返回 100000 字符/字节，超出有截断标记；需要更多用 `maxLobChars`
@@ -56,10 +68,10 @@ MCP 服务名 `db`，工具前缀 `db_`。连接信息随调用传，不依赖�
 
 ## 只读与安全边界
 
-- `db_query` 在 SQL 预检层拦截写语句（INSERT/UPDATE/DELETE/DDL 及 `SELECT INTO` 等），放进 `db_query` 会直接报错，不会执行。
+- `query` 在 SQL 预检层拦截写语句（INSERT/UPDATE/DELETE/DDL 及 `SELECT INTO` 等），放进 `query` 会直接报错，不会执行。
 - 返回 `writeGuard`：`sqlPrecheck` 恒为 true，拦截发生在 SQL 预检层；`driverReadOnly` 反映驱动是否确认只读（MySQL true、虚谷 false）。**不要**只依赖 `driverReadOnly`，虚谷历史上会先执行语句再抛空指针，写操作真的会落库。
-- `db_execute` 一次只接受一条语句；多条会被拒绝，因为驱动会先部分执行再报错。
-- `db_execute` 返回 `statement`：`ddl`/`control` 的 `updateCount` 是 null（驱动报 0 或 -1，已统一），用 `db_list_tables` / `db_describe_table` 复核，不要当作失败；`dml` 的 `updateCount` 是真实行数，0 表示没有匹配行。
+- `execute` 一次只接受一条语句；多条会被拒绝，因为驱动会先部分执行再报错。
+- `execute` 返回 `statement`：`ddl`/`control` 的 `updateCount` 是 null（驱动报 0 或 -1，已统一），用 `list-tables` / `describe-table` 复核，不要当作失败；`dml` 的 `updateCount` 是真实行数，0 表示没有匹配行。
 - 查不到表结构先确认大小写：虚谷对象名默认大写，工具会自动按大写重试并返回 `resolvedTable`；仍为空再看 `note`。
 
 ## 安全
@@ -67,5 +79,5 @@ MCP 服务名 `db`，工具前缀 `db_`。连接信息随调用传，不依赖�
 - 改数据、删表、改结构前，把 SQL 和影响范围告诉用户，确认后执行
 - 不把密码写进代码、脚本或提交记录
 - 明文 `password` 会进入会话记录；能选时用 `passwordEnv`
-- 生产库优先只读；不确定连接时先 `db_ping` 看版本
+- 生产库优先只读；不确定连接时先 `ping` 看版本
 - SQL 方言先确认 MySQL 还是虚谷，分页、日期、空值函数不同，见 `references/dialects.md`

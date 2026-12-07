@@ -1,6 +1,6 @@
 # 连接配置（可选）
 
-默认不需要任何配置文件。直接调用工具时传 `host`/`port`/`user`/`password`，或用 `db_add_connection` 注册到内存即可。
+默认不需要任何配置文件。直接调用命令时传 `host`/`port`/`user`/`password`，或用 `add-connection` 写入配置文件。
 
 需要固定一批常用连接时才用下面的方式，作为默认值：
 
@@ -43,7 +43,7 @@
 
 ## 驱动
 
-MCP 自动在 `~/.m2/repository` 找：
+脚本自动在 `~/.m2/repository` 找：
 
 - 虚谷：`com/xugu/xugu-jdbc/*/xugu-jdbc-*.jar`
 - MySQL：`com/mysql/mysql-connector-j/*` 或 `mysql/mysql-connector-java/*`
