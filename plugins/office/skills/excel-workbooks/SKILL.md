@@ -13,7 +13,7 @@ description: 用命令行工具处理 Excel 工作簿：检查结构、读取样
 
 ```bash
 python3 <插件根>/cli/office.py excel_inspect --json '{"path":"/abs/a.xlsx"}'
-python3 <插件根>/cli/office.py list                  # 工具清单
+python3 <插件根>/cli/office.py list                  # 命令清单
 python3 <插件根>/cli/office.py schema excel_read     # 参数 schema
 ```
 
@@ -30,9 +30,9 @@ python3 <插件根>/cli/office.py schema excel_read     # 参数 schema
 
 交付物写到 `~/docs/<项目名称>/<日期>/<文件名>.xlsx`。日期用当天，格式 `YYYY-MM-DD`；目录不存在先建。
 
-## 选工具
+## 选命令
 
-| 任务 | 工具 |
+| 任务 | 命令 |
 | --- | --- |
 | 看结构、表头与样例行 | `excel_inspect` |
 | 按表头或区域取数 | `excel_read` |

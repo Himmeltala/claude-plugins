@@ -26,13 +26,7 @@ SVN 与 git 两种工作副本都管，按目录下有没有 `.svn` 或 `.git` �
 claude plugin install commit-guarding@himmeltala-claude-plugins
 ```
 
-只想在部分项目里启用、其它项目不启用时，加 `-s project` 装到项目级（在项目目录下执行）：
-
-```bash
-claude plugin install commit-guarding@himmeltala-claude-plugins -s project
-```
-
-市场源地址、缓存机制与更新方式见仓库根目录的 `README.md`。
+项目级安装（`-s project`）与更新方式见仓库根目录的 `README.md`。
 
 ## 使用
 

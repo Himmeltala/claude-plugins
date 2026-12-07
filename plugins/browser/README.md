@@ -2,16 +2,22 @@
 
 通用无头浏览器插件，提供 Chromium MCP 与操作配方，不绑定具体系统或前端框架。
 
-## 包含
+## 组件
 
-- Skill `headless-browser`：启动、定位、截图、iframe、下载、弹窗、控制台、登录态与常见页面套路
-- MCP `chromium`：导航、点击、输入、下拉、翻页、等待、截图、滚动、上传、写存储、iframe 切换、下载等待、弹窗策略、控制台采集、图片文字识别
+| 组件 | 类型 | 作用 |
+|---|---|---|
+| `headless-browser` | 技能 | 启动、定位、截图、iframe、下载、弹窗、控制台、登录态与常见页面套路 |
+| `chromium` | MCP | 导航、点击、输入、下拉、翻页、等待、截图、滚动、上传、写存储、iframe 切换、下载等待、弹窗策略、控制台采集、图片文字识别 |
+
+## 安装
+
+```bash
+claude plugin install browser@himmeltala-claude-plugins
+```
+
+项目级安装（`-s project`）与更新方式见仓库根目录的 `README.md`。
 
 ## 使用
-
-```
-/plugin install browser@himmeltala-claude-plugins
-```
 
 浏览器 MCP 默认 `/usr/bin/chromium`，可用 `CHROMIUM_BIN`、`BROWSER_PROFILE`、`BROWSER_PORT` 覆盖。`BROWSER_PORT`（默认 9444）是起始端口，被占用时自动顺延到空闲端口；profile 按端口隔离为 `<BROWSER_PROFILE>-<端口>`，多会话可并行。
 

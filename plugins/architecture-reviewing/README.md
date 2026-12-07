@@ -19,13 +19,7 @@
 claude plugin install architecture-reviewing@himmeltala-claude-plugins
 ```
 
-只想在部分项目里启用时，在该项目目录下加 `-s project` 装到项目级：
-
-```bash
-claude plugin install architecture-reviewing@himmeltala-claude-plugins -s project
-```
-
-市场源地址与更新方式见仓库根目录的 `README.md`。
+项目级安装（`-s project`）与更新方式见仓库根目录的 `README.md`。
 
 ## 使用
 

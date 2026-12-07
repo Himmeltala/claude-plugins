@@ -2,6 +2,28 @@
 
 按对话内容自动更新会话标题。
 
+## 组件
+
+| 组件 | 类型 | 作用 |
+|---|---|---|
+| `session-renamer` | 技能 | 解释标题生成规则与开关 |
+| `session-title.sh` | 钩子 | 用户提交消息时回填旧标题，并按间隔触发后台生成 |
+| `title-worker.sh` | 后台任务 | 调用 `claude -p` 概括标题，写完由下次钩子回填 |
+
+## 安装
+
+```bash
+claude plugin install session-renamer@himmeltala-claude-plugins
+```
+
+项目级安装（`-s project`）与更新方式见仓库根目录的 `README.md`。
+
+钩子在会话启动时加载，装完重开一个会话才生效。改源码后要 `claude plugin marketplace update` 再 `claude plugin update`，缓存目录不会自动跟随源目录。
+
+## 使用
+
+装好即生效，无需命令；标题生成规则与开关见下文。
+
 ## 解决什么问题
 
 Claude Code 自己会给会话起标题，但只在首轮生成一次，之后全程不变。长会话做到一半换了主题，`/resume` 列表里还挂着开头那几轮的名字。本插件在后台按间隔重新概括，通过官方钩子字段把新标题写回会话。
@@ -31,11 +53,3 @@ Claude Code 自己会给会话起标题，但只在首轮生成一次，之后�
 - 只在终端 CLI 下可靠。VS Code 扩展自己的 AI 标题可能覆盖钩子设置的值。
 - 需要 `python3`。没有时钩子静默放弃，不报错也不影响提问。
 - 状态文件按会话存在插件数据目录里，清掉就会重新开始。
-
-## 安装
-
-```bash
-claude plugin install session-renamer@himmeltala-claude-plugins
-```
-
-钩子在会话启动时加载，装完重开一个会话才生效。改源码后要 `claude plugin marketplace update` 再 `claude plugin update`，缓存目录不会自动跟随源目录。

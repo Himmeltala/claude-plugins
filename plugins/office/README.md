@@ -2,7 +2,17 @@
 
 Word 与 Excel 命令行工具。提供基础接口，避免每次为写文档重写脚本；特殊排版与数据规则仍由 AI 按需写脚本。
 
-## 依赖
+## 组件
+
+| 组件 | 类型 | 作用 |
+|---|---|---|
+| `excel-workbooks` | 技能 | Excel 任务选命令、调用方式、读取授权、数据规则与丢失检查 |
+| `word-documents` | 技能 | Word 任务选命令、调用方式、读取授权、输出路径与边界 |
+| `cli/office.py` | 命令 | 列出命令、查看参数 schema、调用 Word 与 Excel 命令 |
+
+## 安装
+
+依赖：
 
 - Python 3.9 及以上（本机 3.13）
 - python-docx 1.2.0
@@ -15,30 +25,30 @@ Word 与 Excel 命令行工具。提供基础接口，避免每次为写文档�
 python3 -c "import docx, openpyxl, PIL; print('ok')"
 ```
 
-缺依赖时脚本启动即退出，stderr 写明缺的是 Word 还是 Excel；不会带病提供半个工具集。
-
-## 安装
+缺依赖时脚本启动即退出，stderr 写明缺的是 Word 还是 Excel；不会带病提供半个功能集。
 
 ```bash
 claude plugin install office@himmeltala-claude-plugins
 ```
 
-## 用法
+项目级安装（`-s project`）与更新方式见仓库根目录的 `README.md`。
+
+## 使用
 
 脚本是插件根目录下的 `cli/office.py`：
 
 ```bash
-python3 cli/office.py list                  # 工具清单
-python3 cli/office.py schema word_create    # 某个工具的参数 schema
+python3 cli/office.py list                  # 命令清单
+python3 cli/office.py schema word_create    # 某个命令的参数 schema
 python3 cli/office.py word_inspect --json '{"path":"/abs/a.docx"}'
 python3 cli/office.py excel_read --args-file args.json --pretty
 ```
 
-参数来源优先级：`--args-file` > `--json` > stdin。成功时结果 JSON 写到 stdout，退出码 0；参数或工具错误写 stderr，退出码 1。
+参数来源优先级：`--args-file` > `--json` > stdin。成功时结果 JSON 写到 stdout，退出码 0；参数或命令错误写 stderr，退出码 1。
 
-## 工具
+## 命令
 
-| 工具 | 用途 |
+| 命令 | 用途 |
 | --- | --- |
 | `word_inspect` | 查看 docx 结构：样式、标题大纲（带段落序号）、表格、节、页眉页脚、属性 |
 | `word_create` | 新建 docx：封面、标题、段落、列表、表格、代码、图片、目录 |
@@ -59,11 +69,6 @@ python3 cli/office.py excel_read --args-file args.json --pretty
 | `excel_format` | 给区域写字体、填充、数字格式、对齐、边框、列宽与行高 |
 | `excel_profile` | 统计行列数、空值、类型、distinct 与整行重复，只回计数；可设 `max_rows` 上限 |
 
-## Skills
-
-- `word-documents`：Word 任务选工具、调用方式、读取授权、输出路径与边界。
-- `excel-workbooks`：Excel 任务选工具、调用方式、读取授权、数据规则与丢失检查。
-
 ## 实现
 
 ```
@@ -80,7 +85,7 @@ cli/
 
 开发约定：
 
-- `registry.py` 是工具清单唯一事实源。增删工具后，同步 README 与两个 SKILL.md 的表格。
+- `registry.py` 是命令清单唯一事实源。增删命令后，同步 README 与两个 SKILL.md 的表格。
 - 入口固定为 `cli/office.py`。`cli/` 内用顶层导入（如 `import common`），依赖脚本目录进入 `sys.path`；不要从其他位置导入，也不要移动入口。
 - 写入后的验证由调用方读回完成，服务端不缓存文档内容。
 
@@ -90,14 +95,14 @@ cli/
 
 - `OFFICE_LOG`：换日志路径。
 - `OFFICE_LOG_LEVEL=debug`：额外记参数与 warnings；仍会脱敏 `password`、`token`、`Authorization` 等字段。
-- 默认只记元数据：工具名、path/output、耗时、warnings 数量、isError、异常类型与消息。不记文档内容、表格数据或读取结果。
+- 默认只记元数据：命令名、path/output、耗时、warnings 数量、isError、异常类型与消息。不记文档内容、表格数据或读取结果。
 
 ## 安全约定
 
 - 读取默认取 3 到 5 条样本，全量读取需用户明确同意。
 - 覆盖已有文件前生成 `.bak`，写入采用同目录临时文件加原子替换。
 - 含形状、文本框或 VBA 的 xlsx 默认拒写；`force_loss` 才允许丢失。
-- `excel_write_rows` 从表头下一行开始写会就地覆盖既有数据，工具在 `warnings` 提示；追加须显式 `start_row`。
+- `excel_write_rows` 从表头下一行开始写会就地覆盖既有数据，命令在 `warnings` 提示；追加须显式 `start_row`。
 - 写 `=` 开头的公式、导出/导入带 BOM 的 CSV、公式读回等场景都在 `warnings` 说明后果，由调用方决定。
 - 不支持 `.doc`、`.xls`、`.xlsm`、PPT、PDF。
 - 模板深度定制（清正文续写、自动编号、修订记录表、复杂页眉页脚）写专用脚本。

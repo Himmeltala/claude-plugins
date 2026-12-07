@@ -2,7 +2,16 @@
 
 Linux 与 Windows 远程连接 MCP。固定提供 SSH 命令、SCP/SMB 文件传输、端口探测与 RDP 提示，避免每次从零拼命令。
 
-## 依赖
+## 组件
+
+| 组件 | 类型 | 作用 |
+|---|---|---|
+| `remote-access` | 技能 | 主机配置、命令执行、文件传输与端口探测的选用规则 |
+| `remote` | MCP | SSH、SCP、SMB、端口探测、后台任务与隧道 |
+
+## 安装
+
+依赖：
 
 - Python 3.9 及以上
 - `ssh`、`scp`、`sshpass`
@@ -11,7 +20,14 @@ Linux 与 Windows 远程连接 MCP。固定提供 SSH 命令、SCP/SMB 文件传
 
 ```bash
 command -v ssh scp sshpass smbclient
+claude plugin install remote-access@himmeltala-claude-plugins
 ```
+
+项目级安装（`-s project`）与更新方式见仓库根目录的 `README.md`。
+
+## 使用
+
+先在 `hosts.json` 里登记主机，再按任务调用工具；命令、传输与探测的写法见「工具」与「示例」。
 
 ## 配置
 
@@ -106,12 +122,6 @@ command -v ssh scp sshpass smbclient
 - `REMOTE_ACCESS_LOG`：换日志路径。
 - `REMOTE_ACCESS_LOG_LEVEL=debug`：额外记命令与截断后的 stdout/stderr；仍会脱敏 `password`、`SSHPASS`、`Authorization` 等字段。
 - 默认只记元数据：工具名、alias、耗时、退出码、transport、字节数、异常类型与消息。不记完整命令与输出。
-
-## 安装
-
-```bash
-claude plugin install remote-access@himmeltala-claude-plugins
-```
 
 ## 测试
 
