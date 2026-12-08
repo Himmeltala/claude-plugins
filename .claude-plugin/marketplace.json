@@ -90,7 +90,7 @@
     },
     {
       "name": "office",
-      "description": "Word 与 Excel 命令行工具：结构检查、整篇生成、Markdown 转 docx、占位符与表格填充、Excel 模板写行与局部写入；只提供基础接口，特殊排版仍写脚本。",
+      "description": "Word、Excel 与 PDF 命令行工具：结构检查、整篇生成、Markdown 转 docx、占位符与表格填充、Excel 模板写行与局部写入、PDF 按页转 Markdown；只提供基础接口，特殊排版仍写脚本。",
       "author": {
         "name": "Himmeltala"
       },
@@ -155,22 +155,6 @@
         "mcp"
       ],
       "source": "./plugins/remote-access"
-    },
-    {
-      "name": "sensitive-guard",
-      "description": "敏感信息护栏：Read 命中密钥、凭据或个人信息时改为读取等长脱敏副本；用户提示词命中时提醒模型不复述，不改写提示词。",
-      "author": {
-        "name": "Himmeltala"
-      },
-      "category": "security",
-      "keywords": [
-        "security",
-        "secrets",
-        "redaction",
-        "pii",
-        "hooks"
-      ],
-      "source": "./plugins/sensitive-guard"
     }
   ]
 }
