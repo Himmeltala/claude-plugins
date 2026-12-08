@@ -8,6 +8,7 @@ Word、Excel 与 PDF 命令行工具。提供基础接口，避免每次为写�
 |---|---|---|
 | `excel-workbooks` | 技能 | Excel 任务选命令、调用方式、读取授权、数据规则与丢失检查 |
 | `word-documents` | 技能 | Word 任务选命令、调用方式、读取授权、输出路径与边界 |
+| `pdf-documents` | 技能 | PDF 转 Markdown 的调用方式、读取授权、页码定位与扫描件边界 |
 | `cli/office.py` | 命令 | 列出命令、查看参数 schema、调用 Word、Excel 与 PDF 命令 |
 
 ## 安装
@@ -88,7 +89,7 @@ cli/
 
 开发约定：
 
-- `registry.py` 是命令清单唯一事实源。增删命令后，同步 README 与两个 SKILL.md 的表格。
+- `registry.py` 是命令清单唯一事实源。增删命令后，同步 README 与三个 SKILL.md 的表格。
 - 入口固定为 `cli/office.py`。`cli/` 内用顶层导入（如 `import common`），依赖脚本目录进入 `sys.path`；不要从其他位置导入，也不要移动入口。
 - 写入后的验证由调用方读回完成，服务端不缓存文档内容。
 

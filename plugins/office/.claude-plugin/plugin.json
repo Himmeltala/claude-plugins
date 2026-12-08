@@ -1,6 +1,6 @@
 {
   "name": "office",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Word、Excel 与 PDF 命令行工具：结构检查、整篇生成、模板填充、局部编辑、格式写入、数据统计与 PDF 转 Markdown。",
   "author": {"name": "Himmeltala"},
   "keywords": ["office", "word", "docx", "excel", "xlsx", "pdf", "markdown", "cli"],
