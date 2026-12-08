@@ -1,7 +1,7 @@
 # @Author: Himmeltala
 # @Date: 2026-12-02 13:27:21
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:52:41
+# @LastEditTime: 2026-12-08 13:39:33
 # @FilePath: \plugins\office\tests\test_cli.py
 # @Description: CLI、注册表、日志与端到端测试。
 
@@ -27,6 +27,7 @@ EXPECTED_TOOLS = {
     "excel_write_rows", "excel_write_range",
     "excel_edit", "word_edit", "excel_export_csv", "excel_import_csv",
     "word_extract_markdown", "word_insert_image", "excel_format", "excel_profile",
+    "pdf_extract_markdown",
 }
 
 

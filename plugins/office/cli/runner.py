@@ -1,7 +1,7 @@
 # @Author: Himmeltala
 # @Date: 2026-12-07 21:27:00
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:52:41
+# @LastEditTime: 2026-12-08 13:39:33
 # @FilePath: \plugins\office\cli\runner.py
 # @Description: 工具注册与执行入口，供 CLI 调用，负责日志与错误收敛。
 
@@ -31,6 +31,14 @@ except ImportError as exc:  # pragma: no cover
 else:
     WORD_IMPORT_ERROR = None
 
+try:
+    import pdf
+except ImportError as exc:  # pragma: no cover
+    pdf = None
+    PDF_IMPORT_ERROR = exc
+else:
+    PDF_IMPORT_ERROR = None
+
 
 def import_errors() -> list[str]:
     errors = []
@@ -38,12 +46,14 @@ def import_errors() -> list[str]:
         errors.append(f"excel: {EXCEL_IMPORT_ERROR}")
     if WORD_IMPORT_ERROR is not None:
         errors.append(f"word: {WORD_IMPORT_ERROR}")
+    if PDF_IMPORT_ERROR is not None:
+        errors.append(f"pdf: {PDF_IMPORT_ERROR}")
     return errors
 
 
 def build_registry() -> dict:
     registry = {}
-    for module in (word, excel):
+    for module in (word, excel, pdf):
         if module is None:
             continue
         for name, item in module.TOOLS.items():

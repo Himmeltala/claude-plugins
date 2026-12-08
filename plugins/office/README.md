@@ -1,6 +1,6 @@
 # office
 
-Word 与 Excel 命令行工具。提供基础接口，避免每次为写文档重写脚本；特殊排版与数据规则仍由 AI 按需写脚本。
+Word、Excel 与 PDF 命令行工具。提供基础接口，避免每次为写文档重写脚本；特殊排版与数据规则仍由 AI 按需写脚本。
 
 ## 组件
 
@@ -8,7 +8,7 @@ Word 与 Excel 命令行工具。提供基础接口，避免每次为写文档�
 |---|---|---|
 | `excel-workbooks` | 技能 | Excel 任务选命令、调用方式、读取授权、数据规则与丢失检查 |
 | `word-documents` | 技能 | Word 任务选命令、调用方式、读取授权、输出路径与边界 |
-| `cli/office.py` | 命令 | 列出命令、查看参数 schema、调用 Word 与 Excel 命令 |
+| `cli/office.py` | 命令 | 列出命令、查看参数 schema、调用 Word、Excel 与 PDF 命令 |
 
 ## 安装
 
@@ -18,14 +18,15 @@ Word 与 Excel 命令行工具。提供基础接口，避免每次为写文档�
 - python-docx 1.2.0
 - openpyxl 3.1.5
 - Pillow（保留 xlsx 图片时需要）
+- pdfplumber 0.11.11（PDF 抽取，自动带 pdfminer.six）
 
 不需要 MCP SDK。安装插件前先确认依赖：
 
 ```bash
-python3 -c "import docx, openpyxl, PIL; print('ok')"
+python3 -c "import docx, openpyxl, PIL, pdfplumber; print('ok')"
 ```
 
-缺依赖时脚本启动即退出，stderr 写明缺的是 Word 还是 Excel；不会带病提供半个功能集。
+缺依赖时脚本启动即退出，stderr 写明缺的是 Word、Excel 还是 PDF；不会带病提供半个功能集。
 
 ```bash
 claude plugin install office@himmeltala-claude-plugins
@@ -58,6 +59,7 @@ python3 cli/office.py excel_read --args-file args.json --pretty
 | `word_edit` | 编辑已有文档：替换文字、插入或删除段落（支持 `match=contains` 包含匹配）、删除表格 |
 | `word_insert_image` | 向已有文档追加图片与图注，文末或指定段落后 |
 | `word_extract_markdown` | 按文档顺序把正文抽取为 Markdown 文件 |
+| `pdf_extract_markdown` | 按页把 PDF 抽取为 Markdown 文件，带页码注释、标题层级与表格；扫描件需先 OCR |
 | `excel_inspect` | 查看 xlsx 结构：sheet、维度、合并、列宽、样例行与样例行样式 |
 | `excel_read` | 按区域或表头读取数据，默认 5 行；`include_formulas` 让公式单元格返回 `{formula, value}` |
 | `excel_create` | 新建工作簿，含表头样式、列宽、冻结、筛选、合并 |
@@ -76,6 +78,7 @@ cli/
   common.py       参数校验、FileTarget、原子保存
   word/           inspect / create / markdown / template / edit / extract
   excel/          inspect / create / write / edit / csv / format
+  pdf/            extract（按页抽取 Markdown，含标题与表格）
   log.py          JSON Lines 日志、脱敏与轮转
   runner.py       注册表、执行、日志与异常边界
   office.py       CLI 入口
@@ -104,5 +107,6 @@ cli/
 - 含形状、文本框或 VBA 的 xlsx 默认拒写；`force_loss` 才允许丢失。
 - `excel_write_rows` 从表头下一行开始写会就地覆盖既有数据，命令在 `warnings` 提示；追加须显式 `start_row`。
 - 写 `=` 开头的公式、导出/导入带 BOM 的 CSV、公式读回等场景都在 `warnings` 说明后果，由调用方决定。
-- 不支持 `.doc`、`.xls`、`.xlsm`、PPT、PDF。
+- 不支持 `.doc`、`.xls`、`.xlsm`、PPT。
+- PDF 只处理带文本层的文件；扫描件返回 `warnings` 或无结果错误，需先用 OCR 转出文本层。表格识别依赖 PDF 自身网格，跨列合并等复杂版面可能拆列不准。
 - 模板深度定制（清正文续写、自动编号、修订记录表、复杂页眉页脚）写专用脚本。
