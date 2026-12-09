@@ -17,7 +17,7 @@ python3 <插件根>/cli/db.py schema query
 python3 <插件根>/cli/db.py query --json '{"host":"127.0.0.1","port":3306,"database":"app","user":"root","passwordEnv":"DB_PASS","sql":"SELECT 1"}'
 ```
 
-参数用 `--json '<JSON>'`、`--args-file <文件>`，或不传时从 stdin 读。成功写 JSON 到 stdout；失败写 stderr，退出码 1。`--pretty` 格式化输出。
+参数用 `--json '<JSON>'`、`--args-file <文件>`，或不传时从 stdin 读。成功写 JSON 到 stdout；`--pretty` 格式化输出。退出码 0 成功、2 参数或环境错误、1 执行错误，错误写 stderr。
 
 ## 连接
 
@@ -89,7 +89,7 @@ python3 <插件根>/cli/db.py query --json '{"host":"127.0.0.1","port":3306,"dat
 
 ## 查询结果截图（证据）
 
-把查询结果截图发给别人（缺陷评论、测试记录、文档）时：一条查询一张图，干净网格，不要图内标题/说明，不要把多个查询拼在一起。标注是用 browser 插件的 `browser_screenshot_marked` 在干净截图上画红框（目标 `id="mark"`，`numbered: false`，不传 `label`），不是往页面里写文字。生成器与模板见 `references/evidence-screenshot.md`。
+把查询结果截图发给别人（缺陷评论、测试记录、文档）时：一条查询一张图，干净网格，不要图内标题/说明，不要把多个查询拼在一起。标注是在干净截图上用红框圈关键行，截图目标 `id="mark"`，不编号、不写字，不是往页面里写文字。生成器与模板见 `references/evidence-screenshot.md`。
 
 ## 只读与安全边界
 

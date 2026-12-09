@@ -109,4 +109,4 @@ allowed-tools: [Read, Edit, Write, Grep, Glob, Bash]
 
 ## 边界
 
-只碰注释与空行；整目录、整模块清理先出清单再动手，跳过依赖与构建目录。提交格式见 `commit-guarding` 的 `svn-commit` 技能。
+只碰注释与空行；整目录、整模块清理先出清单再动手，跳过依赖与构建目录。

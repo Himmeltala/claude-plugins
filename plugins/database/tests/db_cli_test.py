@@ -56,14 +56,14 @@ class TestCli(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(json.loads(proc.stdout)['required'], ['sql'])
 
-    def test_unknown_command_exits_nonzero(self):
+    def test_unknown_command_is_usage_error(self):
         proc = run(['no-such-command'])
-        self.assertNotEqual(proc.returncode, 0)
+        self.assertEqual(proc.returncode, 2)
         self.assertIn('未知命令', proc.stderr)
 
-    def test_malformed_json_exits_nonzero(self):
+    def test_malformed_json_is_usage_error(self):
         proc = run(['ping', '--json', '{'])
-        self.assertNotEqual(proc.returncode, 0)
+        self.assertEqual(proc.returncode, 2)
         self.assertIn('JSON', proc.stderr)
 
     def test_java_bridge_self_test(self):
@@ -86,7 +86,7 @@ class TestConnectionResolution(unittest.TestCase):
         for command, payload in cases.items():
             with self.subTest(command=command):
                 proc, _ = run_json(command, payload)
-                self.assertNotEqual(proc.returncode, 0)
+                self.assertEqual(proc.returncode, 2)
                 self.assertIn('缺少连接信息', proc.stderr)
 
 
@@ -136,6 +136,46 @@ class TestConnectionFile(unittest.TestCase):
         }, self.file)
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn('database', proc.stderr)
+
+
+SHOT = HERE.parent / 'cli' / 'db_query_shot.py'
+
+
+def run_shot(args):
+    return subprocess.run([sys.executable, str(SHOT), *args], capture_output=True,
+                          text=True, encoding='utf-8')
+
+
+class TestQueryShot(unittest.TestCase):
+    def test_render_writes_html(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / 'q.html'
+            proc = run_shot(['render', '--json', json.dumps({
+                'tab': 't @db (127.0.0.1:3306)',
+                'columns': ['a'],
+                'rows': [[1]],
+                'mark': 0,
+                'out': str(out),
+            }, ensure_ascii=False)])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertTrue(data['ok'])
+            html = out.read_text(encoding='utf-8')
+            self.assertIn('id="mark"', html)
+            self.assertIn('t @db', html)
+
+    def test_missing_param_is_usage_error(self):
+        proc = run_shot(['render', '--json', '{}'])
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn('缺少参数', proc.stderr)
+
+    def test_list_and_schema(self):
+        proc = run_shot(['list'])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual([item['name'] for item in json.loads(proc.stdout)], ['render'])
+        proc = run_shot(['schema', 'render'])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(json.loads(proc.stdout)['required'], ['tab', 'columns', 'rows', 'out'])
 
 
 if __name__ == '__main__':

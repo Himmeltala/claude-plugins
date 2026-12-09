@@ -1,7 +1,7 @@
 # @Author: Himmeltala
 # @Date: 2026-12-02 09:43:25
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:52:41
+# @LastEditTime: 2026-12-09 23:47:49
 # @FilePath: \plugins\office\cli\word\registry.py
 # @Description: Word 工具 schema 与 handler 注册表。
 
@@ -11,7 +11,7 @@ from word.constants import (
     EDIT_OPERATIONS, EDIT_SCOPES, FILL_MODES, INSERT_POSITIONS,
 )
 from word.inspect import word_inspect
-from word.create import word_create
+from word.blocks import word_create
 from word.markdown import word_markdown
 from word.template import word_fill_table
 from word.template import word_fill_placeholders

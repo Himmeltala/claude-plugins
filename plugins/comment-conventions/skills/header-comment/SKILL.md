@@ -73,12 +73,16 @@ allowed-tools: [Read, Edit, Write, Grep, Glob, Bash]
 补头、更新头不要手写脚本，用插件根 `cli/header_comment.py`（技能目录上两级）。
 
 ```bash
-python3 <插件根>/cli/header_comment.py <文件或目录>... [--author NAME] [--desc-map desc.json] [--date-map date.json] [--dry-run] [--now "YYYY-MM-DD HH:MM:SS"]
+python3 <插件根>/cli/header_comment.py apply --json '{"paths":["src"],"dryRun":true}'
+python3 <插件根>/cli/header_comment.py list
+python3 <插件根>/cli/header_comment.py schema apply
 ```
 
-- 目录批量先加 `--dry-run` 看清单，确认后再跑。
-- `Description` 脚本无法推断：文件少用 `--desc "…"`，批量用 `--desc-map desc.json`，键是相对仓库根的路径（如 `src/App.vue`）。不传则留空。
-- 作者默认取仓库 `git config user.name`；创建时间取 git 首个提交，`LastEditTime` 取当前时间。文件搬过目录、git 追不到旧历史时，用 `--date-map date.json` 按路径指定 `Date`。
+参数用 `--json '<JSON>'`、`--args-file <文件>`，或不传时从 stdin 读。成功写 JSON 到 stdout；`--pretty` 格式化输出。退出码 0 成功、2 参数或环境错误、1 执行错误，错误写 stderr。
+
+- 目录批量先传 `"dryRun": true` 看清单，确认后再跑。
+- `Description` 脚本无法推断：文件少用 `desc`，批量用 `descMap`（JSON 文件，键是相对仓库根的路径，如 `src/App.vue`）。不传则留空。
+- 作者默认取仓库 `git config user.name`；创建时间取 git 首个提交，`LastEditTime` 取当前时间。文件搬过目录、git 追不到旧历史时，用 `dateMap` 按路径指定 `Date`。
 - 已有完整六字段只改 `LastEditors`、`LastEditTime`；缺字段按原值补全；没有头才整块插入。重复执行不会重复插入头。
 - Java 文件跳过，不写也不改。HTML、Vue 在文件首行；Python、Shell 在 shebang 之后；其余按语言注释符插在首行。
 

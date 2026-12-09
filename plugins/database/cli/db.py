@@ -2,12 +2,13 @@
 # @Author: Himmeltala
 # @Date: 2026-11-27 16:04:07
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 22:01:49
+# @LastEditTime: 2026-12-09 23:47:49
 # @FilePath: \plugins\database\cli\db.py
 # @Description: 数据库命令行入口，通过 Java JDBC 桥执行 MySQL 与虚谷的查询、DDL、表结构与连接管理。
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
@@ -25,21 +26,32 @@ sys.path.insert(0, str(HERE))
 from mask import apply_mask  # noqa: E402
 
 
+class ParamError(Exception):
+    """参数、用法或环境错误，退出码 2。"""
+
+
 def config_file() -> Path:
     return Path(os.environ.get('DB_CONFIG_FILE') or DEFAULT_CONFIG_FILE).expanduser()
 
 
-def load_connections() -> dict:
+def read_file_connections() -> dict:
+    file = config_file()
+    if not file.exists():
+        return {}
     try:
-        raw = os.environ.get('DB_CONNECTIONS')
-        if raw:
-            return json.loads(raw)
-        file = config_file()
-        if file.exists():
-            return json.loads(file.read_text(encoding='utf-8'))
+        return json.loads(file.read_text(encoding='utf-8'))
     except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError(f'连接配置解析失败：{exc}') from exc
-    return {}
+
+
+def load_connections() -> dict:
+    raw = os.environ.get('DB_CONNECTIONS')
+    if raw:
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise RuntimeError(f'连接配置解析失败：{exc}') from exc
+    return read_file_connections()
 
 
 def persist_connections(connections: dict) -> Path:
@@ -95,9 +107,9 @@ def driver_classpath() -> list[str]:
 
 def check_environment() -> None:
     if not CLI_JAR.exists():
-        raise RuntimeError(f'找不到 JDBC 桥：{CLI_JAR}')
+        raise ParamError(f'找不到 JDBC 桥：{CLI_JAR}')
     if not shutil.which('java'):
-        raise RuntimeError('需要 java（JDK 8 及以上）')
+        raise ParamError('需要 java（JDK 8 及以上）')
     if not driver_classpath():
         print('警告：未在 ~/.m2 找到 JDBC 驱动，可用 DB_JDBC_CLASSPATH 指定', file=sys.stderr)
 
@@ -123,28 +135,27 @@ def run_cli(request: dict) -> dict:
         raise RuntimeError(message) from exc
 
 
-def inline_connection(args: dict) -> tuple[dict, str | None]:
+def inline_connection(args: dict) -> dict:
     if not args.get('host') and not args.get('url'):
-        raise RuntimeError('缺少连接信息：传 connection（已注册名），或直接传 host/port/user/password，或传 url')
-    cfg = {k: v for k, v in args.items() if k not in ('connection', 'passwordEnv')}
-    return cfg, args.get('passwordEnv')
+        raise ParamError('缺少连接信息：传 connection（已注册名），或直接传 host/port/user/password，或传 url')
+    return {k: v for k, v in args.items() if k not in ('connection', 'passwordEnv')}
 
 
 def call(action: str, args: dict) -> dict:
     if args.get('connection'):
         connections = load_connections()
         if args['connection'] not in connections:
-            raise RuntimeError(
+            raise ParamError(
                 f"连接不存在：{args['connection']}；已注册：{', '.join(connections) or '无'}")
         cfg = dict(connections[args['connection']])
     else:
-        cfg, _ = inline_connection(args)
+        cfg = inline_connection(args)
     password_env = args.get('passwordEnv') or cfg.get('passwordEnv')
     payload = {**cfg, **args, 'action': action}
     if password_env:
         value = os.environ.get(password_env)
         if value is None:
-            raise RuntimeError(f'环境变量 {password_env} 未设置')
+            raise ParamError(f'环境变量 {password_env} 未设置')
         payload['password'] = value
     for key in ('connection', 'passwordEnv'):
         payload.pop(key, None)
@@ -190,14 +201,14 @@ def cmd_list_connections(args: dict):
 def cmd_add_connection(args: dict):
     name = args.get('name')
     if not name:
-        raise RuntimeError('缺少 name')
+        raise ParamError('缺少 name')
     cfg = {k: v for k, v in args.items() if k != 'name'}
     if not cfg.get('host') and not cfg.get('url'):
-        raise RuntimeError('缺少 host 或 url')
+        raise ParamError('缺少 host 或 url')
     if cfg.get('type') == 'xugu' and not cfg.get('database') and not cfg.get('url'):
-        raise RuntimeError('虚谷连接必须给 database（库名），只给 host/port 时驱动会报 E50015')
+        raise ParamError('虚谷连接必须给 database（库名），只给 host/port 时驱动会报 E50015')
     file = config_file()
-    connections = json.loads(file.read_text(encoding='utf-8')) if file.exists() else {}
+    connections = read_file_connections()
     connections[name] = cfg
     persist_connections(connections)
     note = ('密码以明文写入 600 权限配置文件，建议改用 passwordEnv'
@@ -207,10 +218,9 @@ def cmd_add_connection(args: dict):
 
 def cmd_remove_connection(args: dict):
     name = args.get('name')
-    file = config_file()
-    connections = json.loads(file.read_text(encoding='utf-8')) if file.exists() else {}
+    connections = read_file_connections()
     if name not in connections:
-        raise RuntimeError(f'未移除：{name}；配置文件中没有该连接')
+        raise ParamError(f'未移除：{name}；配置文件中没有该连接')
     del connections[name]
     persist_connections(connections)
     return {'ok': True, 'name': name, 'removed': True}
@@ -311,78 +321,62 @@ def read_arguments(json_text, args_file) -> dict:
     try:
         value = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise RuntimeError(f'参数 JSON 解析失败：{exc}') from exc
+        raise ParamError(f'参数 JSON 解析失败：{exc}') from exc
     if not isinstance(value, dict):
-        raise RuntimeError('参数必须是 JSON 对象')
+        raise ParamError('参数必须是 JSON 对象')
     return value
 
 
-def usage() -> str:
-    return '\n'.join([
-        '用法：python3 cli/db.py <命令> [--json JSON | --args-file FILE] [--pretty] [--raw]',
-        '命令：' + '、'.join(COMMANDS),
-        '       list 列出命令，schema <命令> 查看参数',
-        '       --raw 关闭结果脱敏；也可设 DB_MASK_OFF=1',
-    ])
-
-
 def main() -> int:
-    argv = sys.argv[1:]
-    options = {'json': None, 'args_file': None, 'pretty': False, 'raw': False, 'help': False}
-    positional = []
-    i = 0
-    while i < len(argv):
-        arg = argv[i]
-        if arg == '--json':
-            i += 1
-            options['json'] = argv[i] if i < len(argv) else None
-        elif arg == '--args-file':
-            i += 1
-            options['args_file'] = argv[i] if i < len(argv) else None
-        elif arg == '--pretty':
-            options['pretty'] = True
-        elif arg == '--raw':
-            options['raw'] = True
-        elif arg in ('--help', '-h'):
-            options['help'] = True
-        else:
-            positional.append(arg)
-        i += 1
+    ap = argparse.ArgumentParser(
+        prog='db.py',
+        description='数据库工具命令行：<命令> list schema <命令>，参数用 --json 或 --args-file，缺省读 stdin',
+    )
+    ap.add_argument('command', nargs='?', help='命令名，或 list / schema；省略时打印用法')
+    ap.add_argument('item', nargs='?', help='schema 后的命令名')
+    ap.add_argument('--json', help='参数 JSON 字符串；缺省从 stdin 读')
+    ap.add_argument('--args-file', help='从文件读参数 JSON')
+    ap.add_argument('--pretty', action='store_true', help='格式化输出 JSON')
+    ap.add_argument('--raw', action='store_true', help='关闭结果脱敏；也可设 DB_MASK_OFF=1')
+    args = ap.parse_args()
 
-    if options['raw']:
+    if args.raw:
         os.environ['DB_MASK_OFF'] = '1'
 
-    if positional and positional[0] == 'list':
-        print_json([{'name': name, 'description': item['description']}
-                    for name, item in COMMANDS.items()], options['pretty'])
-        return 0
-    if positional and positional[0] == 'schema':
-        name = positional[1] if len(positional) > 1 else None
-        item = COMMANDS.get(name)
-        if item is None:
-            raise RuntimeError(f'未知命令：{name}')
-        print_json(item['schema'], True)
-        return 0
-    if options['help'] or not positional:
-        print(usage())
+    if not args.command:
+        ap.print_help()
         return 0
 
-    name = positional[0]
-    item = COMMANDS.get(name)
+    if args.command == 'list':
+        print_json([{'name': name, 'description': item['description']}
+                    for name, item in COMMANDS.items()], args.pretty)
+        return 0
+
+    if args.command == 'schema':
+        item = COMMANDS.get(args.item)
+        if item is None:
+            raise ParamError(f'未知命令：{args.item}')
+        print_json(item['schema'], True)
+        return 0
+
+    item = COMMANDS.get(args.command)
     if item is None:
-        raise RuntimeError(f'未知命令：{name}')
+        raise ParamError(f'未知命令：{args.command}')
     check_environment()
-    args = read_arguments(options['json'], options['args_file'])
-    result = item['run'](args)
-    print_json(result, options['pretty'])
+    arguments = read_arguments(args.json, args.args_file)
+    result = item['run'](arguments)
+    print_json(result, args.pretty)
     return 0
 
 
 if __name__ == '__main__':
     try:
         sys.exit(main())
+    except ParamError as exc:
+        print(exc, file=sys.stderr)
+        sys.exit(2)
     except KeyboardInterrupt:
         sys.exit(130)
-    except (RuntimeError, OSError, json.JSONDecodeError) as exc:
-        print(exc, file=sys.stderr)
+    except Exception as exc:
+        print(str(exc) or '数据库执行失败', file=sys.stderr)
         sys.exit(1)

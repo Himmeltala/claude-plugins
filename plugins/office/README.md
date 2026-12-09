@@ -46,7 +46,7 @@ python3 cli/office.py word_inspect --json '{"path":"/abs/a.docx"}'
 python3 cli/office.py excel_read --args-file args.json --pretty
 ```
 
-参数来源优先级：`--args-file` > `--json` > stdin。成功时结果 JSON 写到 stdout，退出码 0；参数或命令错误写 stderr，退出码 1。
+参数来源优先级：`--args-file` > `--json` > stdin。成功时结果 JSON 写到 stdout；`--pretty` 格式化输出。退出码 0 成功、2 参数或环境错误、1 执行错误，错误写 stderr。
 
 ## 命令
 
@@ -77,7 +77,7 @@ python3 cli/office.py excel_read --args-file args.json --pretty
 ```
 cli/
   common.py       参数校验、FileTarget、原子保存
-  word/           inspect / create / markdown / template / edit / extract
+  word/           inspect / blocks / markdown / template / edit / extract / insert_image
   excel/          inspect / create / write / edit / csv / format
   pdf/            extract（按页抽取 Markdown，含标题与表格）
   log.py          JSON Lines 日志、脱敏与轮转

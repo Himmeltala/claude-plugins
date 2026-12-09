@@ -1,7 +1,7 @@
 # @Author: Himmeltala
 # @Date: 2026-12-07 21:27:00
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-08 13:39:33
+# @LastEditTime: 2026-12-09 23:47:49
 # @FilePath: \plugins\office\cli\runner.py
 # @Description: 工具注册与执行入口，供 CLI 调用，负责日志与错误收敛。
 
@@ -67,14 +67,7 @@ REGISTRY = build_registry()
 
 
 def call_tool(name: str, arguments: dict) -> dict:
-    """执行一个工具，返回结果字典。未知工具或 ToolError 原样抛出。"""
-    if name not in REGISTRY:
-        log.log_event({"event": "tool_call", "tool": name, "isError": True,
-                       "error": "unknown_tool"})
-        raise common.ToolError(f"未知工具：{name}")
-    if not isinstance(arguments, dict):
-        raise common.ToolError("参数必须是 JSON 对象")
-
+    """执行一个已注册工具。工具名与参数对象由 CLI 边界校验，这里只负责执行与日志。"""
     started = time.monotonic()
     base = {
         "event": "tool_call",

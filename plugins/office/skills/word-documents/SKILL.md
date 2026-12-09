@@ -17,7 +17,7 @@ python3 <插件根>/cli/office.py list                 # 命令清单
 python3 <插件根>/cli/office.py schema word_create    # 参数 schema
 ```
 
-参数用 `--json '<JSON>'`、`--args-file <文件>`，或不传时从 stdin 读。成功写 JSON 到 stdout；失败写 stderr，退出码 1。`--pretty` 格式化输出。
+参数用 `--json '<JSON>'`、`--args-file <文件>`，或不传时从 stdin 读。成功写 JSON 到 stdout；`--pretty` 格式化输出。退出码 0 成功、2 参数或环境错误、1 执行错误，错误写 stderr。
 
 ## 读取规则
 

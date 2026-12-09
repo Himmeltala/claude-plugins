@@ -2,20 +2,24 @@
 # @Author: Himmeltala
 # @Date: 2026-12-07 21:40:00
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:53:51
+# @LastEditTime: 2026-12-09 23:47:49
 # @FilePath: \plugins\comment-conventions\cli\header_comment.py
 # @Description: 给源码文件补齐或更新六字段文件头注释，支持目录批量与 dry-run。
 """六字段文件头注释工具。
 
 用法:
-  python3 header_comment.py <文件或目录>... [选项]
+  python3 header_comment.py apply --json '{"paths": ["src"], "dryRun": true}'
+  python3 header_comment.py list
+  python3 header_comment.py schema apply
 
-选项:
-  --author NAME     作者；缺省取仓库 git config user.name
-  --desc-map FILE   JSON，键为相对仓库根的路径，值为 Description
-  --desc TEXT       单个文件的 Description（只配一个文件时使用）
-  --dry-run         只打印将要做的改动，不写文件
-  --now TIME        覆盖 LastEditTime，格式 YYYY-MM-DD HH:MM:SS
+参数:
+  paths    文件或目录数组，必填
+  author   作者；缺省取仓库 git config user.name
+  desc     单个文件的 Description（只配一个文件时使用）
+  descMap  JSON 文件，键为相对仓库根的路径，值为 Description
+  dateMap  JSON 文件，键为相对仓库根的路径，值为 Date
+  dryRun   只输出将做的改动，不写文件
+  now      覆盖 LastEditTime，格式 YYYY-MM-DD HH:MM:SS
 
 规则与 SKILL.md 一致：已有完整六字段只更新 LastEditors、LastEditTime；
 缺字段按原值补全；没有头则整块插入。
@@ -29,6 +33,11 @@ import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
+
+
+class ParamError(Exception):
+    """参数或用法错误，退出码 2。"""
+
 
 SKIP_DIRS = {
     '.git', '.svn', 'node_modules', 'dist', 'build', 'target', 'out',
@@ -224,60 +233,138 @@ def iter_files(targets):
                     yield Path(dirpath) / name
 
 
-def main():
-    ap = argparse.ArgumentParser(description='补齐或更新六字段文件头注释')
-    ap.add_argument('paths', nargs='+', help='文件或目录')
-    ap.add_argument('--author')
-    ap.add_argument('--desc-map')
-    ap.add_argument('--desc', default='')
-    ap.add_argument('--date-map', help='JSON，键为相对仓库根的路径，值为 Date')
-    ap.add_argument('--dry-run', action='store_true')
-    ap.add_argument('--now')
+SCHEMA = {
+    'type': 'object',
+    'properties': {
+        'paths': {'type': 'array', 'items': {'type': 'string'}, 'description': '文件或目录'},
+        'author': {'type': 'string', 'description': '缺省取仓库 git config user.name'},
+        'desc': {'type': 'string', 'description': '单个文件的 Description'},
+        'descMap': {'type': 'string', 'description': 'JSON 文件：相对仓库根的路径 -> Description'},
+        'dateMap': {'type': 'string', 'description': 'JSON 文件：相对仓库根的路径 -> Date'},
+        'dryRun': {'type': 'boolean', 'description': '只输出将做的改动，不写文件'},
+        'now': {'type': 'string', 'description': '覆盖 LastEditTime，格式 YYYY-MM-DD HH:MM:SS'},
+    },
+    'required': ['paths'],
+}
+
+COMMANDS = {
+    'apply': {'description': '补齐或更新六字段文件头注释', 'schema': SCHEMA},
+}
+
+
+def print_json(data, pretty: bool = False) -> None:
+    print(json.dumps(data, ensure_ascii=False, indent=2 if pretty else None))
+
+
+def load_arguments(args) -> dict:
+    if args.args_file:
+        text = Path(args.args_file).read_text(encoding='utf-8')
+    elif args.json is not None:
+        text = args.json
+    else:
+        text = '' if sys.stdin.isatty() else sys.stdin.read()
+    text = text.strip()
+    if not text:
+        return {}
+    try:
+        value = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ParamError(f'参数解析失败：{exc}') from exc
+    if not isinstance(value, dict):
+        raise ParamError('参数必须是 JSON 对象')
+    return value
+
+
+def read_map(value) -> dict:
+    if not value:
+        return {}
+    try:
+        data = json.loads(Path(value).read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ParamError(f'映射文件读取失败：{value}：{exc}') from exc
+    if not isinstance(data, dict):
+        raise ParamError(f'映射文件必须是 JSON 对象：{value}')
+    return data
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(
+        prog='header_comment.py',
+        description='文件头注释工具：apply；参数用 --json 或 --args-file，缺省读 stdin',
+    )
+    ap.add_argument('command', nargs='?', help='命令名，或 list / schema；省略时打印用法')
+    ap.add_argument('item', nargs='?', help='schema 后的命令名')
+    ap.add_argument('--json', help='参数 JSON 字符串；缺省从 stdin 读')
+    ap.add_argument('--args-file', help='从文件读参数 JSON')
+    ap.add_argument('--pretty', action='store_true', help='格式化输出 JSON')
     args = ap.parse_args()
 
-    now = args.now or datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-    desc_map = {}
-    if args.desc_map:
-        desc_map = json.loads(Path(args.desc_map).read_text(encoding='utf-8'))
-    date_map = {}
-    if args.date_map:
-        date_map = json.loads(Path(args.date_map).read_text(encoding='utf-8'))
+    if not args.command:
+        ap.print_help()
+        return 0
+    if args.command == 'list':
+        print_json([{'name': name, 'description': item['description']}
+                    for name, item in COMMANDS.items()], args.pretty)
+        return 0
+    if args.command == 'schema':
+        item = COMMANDS.get(args.item)
+        if item is None:
+            raise ParamError(f'未知命令：{args.item}')
+        print_json(item['schema'], True)
+        return 0
+    if args.command != 'apply':
+        raise ParamError(f'未知命令：{args.command}')
 
-    targets = list(iter_files(args.paths))
+    params = load_arguments(args)
+    paths = params.get('paths')
+    if not isinstance(paths, list) or not paths:
+        raise ParamError('缺少参数 paths，或不是非空数组')
+    now = params.get('now') or datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    dry_run = bool(params.get('dryRun'))
+    desc = params.get('desc') or ''
+    desc_map = read_map(params.get('descMap'))
+    date_map = read_map(params.get('dateMap'))
+
     files = []
-    for p in targets:
+    for p in iter_files(paths):
         kind = DIALECTS.get(p.suffix.lower().lstrip('.'))
         if kind and p.is_file():
             files.append((p, kind))
     if not files:
-        print('没有找到可处理源码文件')
+        print_json({'ok': True, 'count': 0, 'actions': [],
+                    'note': '没有找到可处理源码文件'}, args.pretty)
         return 0
 
     by_root = {}
     for p, kind in files:
-        root = git_root(p.parent)
-        by_root.setdefault(root, []).append((p, kind))
+        by_root.setdefault(git_root(p.parent), []).append((p, kind))
 
-    reports = []
+    actions = []
     for root, items in by_root.items():
-        author = args.author or (run(['git', '-C', str(root), 'config', 'user.name'])
-                                 if root else '')
+        author = params.get('author') or (run(['git', '-C', str(root), 'config', 'user.name'])
+                                          if root else '')
         if not author:
-            print('缺少作者：传 --author，或在 git 仓库内配置 user.name', file=sys.stderr)
-            return 2
-        if args.desc and len(items) > 1:
-            print('--desc 只能用于单个文件，多个文件请用 --desc-map', file=sys.stderr)
-            return 2
+            raise ParamError('缺少作者：传 author，或在 git 仓库内配置 user.name')
+        if desc and len(items) > 1:
+            raise ParamError('desc 只能用于单个文件，多个文件请用 descMap')
         for p, kind in items:
             rel = rel_path(p, root) if root else p.as_posix()
-            desc = desc_map.get(rel) or desc_map.get(rel.replace('\\', '/')) or args.desc
+            value = desc_map.get(rel) or desc_map.get(rel.replace('\\', '/')) or desc
             date_override = date_map.get(rel) or date_map.get(rel.replace('\\', '/'))
-            reports.append(process(p, kind, author, now, desc, root, args.dry_run, date_override))
+            actions.append(process(p, kind, author, now, value, root, dry_run, date_override))
 
-    for line in reports:
-        print(line)
+    print_json({'ok': True, 'count': len(actions), 'actions': actions}, args.pretty)
     return 0
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except ParamError as exc:
+        print(exc, file=sys.stderr)
+        sys.exit(2)
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except Exception as exc:
+        print(str(exc) or '执行失败', file=sys.stderr)
+        sys.exit(1)

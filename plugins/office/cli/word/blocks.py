@@ -1,7 +1,7 @@
 # @Author: Himmeltala
 # @Date: 2026-12-02 09:43:25
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:52:41
+# @LastEditTime: 2026-12-09 23:47:49
 # @FilePath: \plugins\office\cli\word\blocks.py
 # @Description: 文档内容块渲染：封面、标题、段落、列表、表格、代码与目录。
 
@@ -352,3 +352,8 @@ def _build_document(args: dict, blocks: list) -> dict:
         "tables": len(doc.tables),
         "images": len(doc.inline_shapes),
     }
+
+
+def word_create(args: dict) -> dict:
+    blocks = common.require_list(args, "blocks")
+    return _build_document(args, blocks)

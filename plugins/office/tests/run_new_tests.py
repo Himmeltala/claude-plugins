@@ -33,6 +33,7 @@ def call(index: int, label: str, tool: str, args: dict) -> dict:
         capture_output=True, text=True,
     )
     record["exit"] = proc.returncode
+    record["stderr"] = proc.stderr
     try:
         record["result"] = json.loads(proc.stdout)
     except json.JSONDecodeError:
@@ -80,7 +81,7 @@ def main():
         "selector": "占位符", "match": "contains",
         "output": str(OUT / "w3.docx"),
     })
-    check("多命中报错", r["exit"] == 1 and "2 个" in r["result_raw"])
+    check("多命中报错", r["exit"] == 1 and "2 个" in r["stderr"])
 
     # 3. 占位符跨 run 换行保护
     from docx import Document
@@ -156,7 +157,7 @@ def main():
         "path": str(xlsx), "sheet": "数据",
         "output": str(OUT / "w10.csv"), "max_rows": 3,
     })
-    check("max_rows 报错", r["exit"] == 1 and "max_rows" in r["result_raw"])
+    check("max_rows 报错", r["exit"] == 1 and "max_rows" in r["stderr"])
     r = step("导出在上限内", "excel_export_csv", {
         "path": str(xlsx), "sheet": "数据",
         "output": str(OUT / "w11.csv"), "max_rows": 6,

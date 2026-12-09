@@ -2,7 +2,7 @@
 # @Author: Himmeltala
 # @Date: 2026-12-07 21:27:00
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-08 13:39:33
+# @LastEditTime: 2026-12-09 23:47:49
 # @FilePath: \plugins\office\cli\office.py
 # @Description: Office 命令行入口：列出工具、查看参数 schema、调用 Excel/Word/PDF 工具。
 
@@ -15,6 +15,10 @@ from pathlib import Path
 
 import common
 import runner
+
+
+class ParamError(Exception):
+    """参数或用法错误，退出码 2。"""
 
 
 def print_json(data, pretty: bool = False) -> None:
@@ -32,9 +36,12 @@ def load_arguments(args) -> dict:
     text = text.strip()
     if not text:
         return {}
-    value = json.loads(text)
+    try:
+        value = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ParamError(f"参数解析失败：{exc}") from exc
     if not isinstance(value, dict):
-        raise ValueError("参数必须是 JSON 对象")
+        raise ParamError("参数必须是 JSON 对象")
     return value
 
 
@@ -44,50 +51,43 @@ def main() -> int:
         print("Office 工具缺少依赖：" + "；".join(errors), file=sys.stderr)
         return 2
 
-    argv = sys.argv[1:]
-    if argv and argv[0] == 'list':
-        argv = ['--list'] + argv[1:]
-    elif argv and argv[0] == 'schema' and len(argv) > 1:
-        argv = ['--schema', argv[1]] + argv[2:]
-
     ap = argparse.ArgumentParser(
         prog="office.py",
-        description="Office 工具命令行：list / schema / <工具名>",
+        description="Office 工具命令行：<工具名> list schema <工具名>，参数用 --json 或 --args-file，缺省读 stdin",
     )
-    ap.add_argument("tool", nargs="?", help="工具名；省略时用 list")
+    ap.add_argument("tool", nargs="?", help="工具名，或 list / schema；省略时打印用法")
+    ap.add_argument("item", nargs="?", help="schema 后的工具名")
     ap.add_argument("--json", help="参数 JSON 字符串；缺省从 stdin 读")
     ap.add_argument("--args-file", help="从文件读参数 JSON")
-    ap.add_argument("--schema", metavar="TOOL", help="打印指定工具的 inputSchema")
-    ap.add_argument("--list", action="store_true", help="列出全部工具")
-    ap.add_argument("--schemas", action="store_true", help="列出全部工具及完整 schema")
     ap.add_argument("--pretty", action="store_true", help="格式化输出 JSON")
-    args = ap.parse_args(argv)
+    args = ap.parse_args()
 
-    if args.schema:
-        item = runner.REGISTRY.get(args.schema)
+    if not args.tool:
+        ap.print_help()
+        return 0
+
+    if args.tool == "list":
+        print_json([
+            {"name": item["schema"]["name"],
+             "description": item["schema"].get("description", "")}
+            for item in runner.REGISTRY.values()
+        ], args.pretty)
+        return 0
+
+    if args.tool == "schema":
+        item = runner.REGISTRY.get(args.item)
         if item is None:
-            print(f"未知工具：{args.schema}", file=sys.stderr)
-            return 1
-        print_json(item["schema"]["inputSchema"], args.pretty)
+            raise ParamError(f"未知工具：{args.item}")
+        print_json(item["schema"]["inputSchema"], True)
         return 0
 
-    if args.list or args.schemas or not args.tool:
-        if args.schemas:
-            tools = [item["schema"] for item in runner.REGISTRY.values()]
-        else:
-            tools = [
-                {"name": item["schema"]["name"],
-                 "description": item["schema"].get("description", "")}
-                for item in runner.REGISTRY.values()
-            ]
-        print_json(tools, args.pretty)
-        return 0
+    if args.tool not in runner.REGISTRY:
+        raise ParamError(f"未知工具：{args.tool}")
 
     try:
         arguments = load_arguments(args)
-    except (OSError, json.JSONDecodeError, ValueError) as exc:
-        print(f"参数解析失败：{exc}", file=sys.stderr)
-        return 1
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ParamError(f"参数读取失败：{exc}") from exc
 
     try:
         data = runner.call_tool(args.tool, arguments)
@@ -103,4 +103,10 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except ParamError as exc:
+        print(exc, file=sys.stderr)
+        sys.exit(2)
+    except KeyboardInterrupt:
+        sys.exit(130)

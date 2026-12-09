@@ -2,7 +2,7 @@
 
 团队代码架构规范插件：管复杂度，让代码随需求可预测地演进。
 
-不绑定具体框架或设计模式。核心是四条：清晰边界、单向数据流、组合优于配置、质量约束前置。前端部分按框架无关的判据写，不绑定具体框架。
+不绑定具体框架或设计模式。核心四条：清晰边界、单向数据流、组合优于配置、质量约束前置。
 
 ## 组件
 
@@ -29,12 +29,6 @@ claude plugin install architecture-reviewing@himmeltala-claude-plugins
 - 说“组件太大了怎么拆”“状态放哪合适”“前端目录怎么分”“请求层怎么收”：走 `frontend-architecture`
 - `/architecture-reviewing:software-architecture`：显式过一遍通用判据
 - `/architecture-reviewing:frontend-architecture`：显式过一遍前端判据
-
-## 与相邻插件的边界
-
-- `frontend-design`（官方）：管视觉、排版、审美；本插件管代码结构与可维护性。
-- `code-simplifier`、`code-review`：通用代码质量审查；本插件只管边界、数据流、状态、组合与可测试性。
-- `comment-conventions`：管注释；与本插件不重叠。
 
 ## 扩展
 

@@ -38,24 +38,22 @@ class TestCLI(unittest.TestCase):
         self.assertTrue(all(t.get("description") for t in tools))
 
     def test_schemas_include_input_schema(self):
-        tools = cli_json("--schemas")
-        self.assertEqual({t["name"] for t in tools}, EXPECTED_TOOLS)
-        for item in tools:
-            self.assertIn("inputSchema", item)
+        for item in runner.REGISTRY.values():
+            self.assertIn("inputSchema", item["schema"])
 
     def test_schema_for_one_tool(self):
         schema = cli_json("schema", "word_create")
         self.assertEqual(schema["type"], "object")
         self.assertIn("output", schema["properties"])
 
-    def test_unknown_tool_exits_nonzero(self):
+    def test_unknown_tool_is_usage_error(self):
         proc = run_cli("no_such_tool", "--json", "{}")
-        self.assertNotEqual(proc.returncode, 0)
+        self.assertEqual(proc.returncode, 2)
         self.assertIn("未知工具", proc.stderr)
 
-    def test_bad_json_exits_nonzero(self):
+    def test_bad_json_is_usage_error(self):
         proc = run_cli("word_inspect", "--json", "{")
-        self.assertNotEqual(proc.returncode, 0)
+        self.assertEqual(proc.returncode, 2)
         self.assertIn("参数解析失败", proc.stderr)
 
     def test_arguments_from_stdin(self):

@@ -29,7 +29,7 @@ python3 cli/db.py list-connections
 python3 cli/db.py query --raw --json '{"connection":"dev","sql":"SELECT phone FROM t_user LIMIT 5"}'
 ```
 
-参数来源优先级：`--args-file` > `--json` > stdin。成功输出 JSON 到 stdout，退出码 0；错误写 stderr，退出码 1。`--pretty` 格式化输出。
+参数来源优先级：`--args-file` > `--json` > stdin。成功输出 JSON 到 stdout；`--pretty` 格式化输出。退出码 0 成功、2 参数或环境错误、1 执行错误，错误写 stderr。
 
 ## 连接方式
 

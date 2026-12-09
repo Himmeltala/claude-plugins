@@ -1,7 +1,7 @@
 # @Author: Himmeltala
 # @Date: 2026-12-02 09:43:25
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:52:41
+# @LastEditTime: 2026-12-09 23:47:49
 # @FilePath: \plugins\office\cli\word\__init__.py
 # @Description: Word 工具与注册表导出。
 
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from word.registry import TOOLS
 from word.inspect import word_inspect
-from word.create import word_create
+from word.blocks import word_create
 from word.markdown import word_markdown
 from word.template import word_fill_table
 from word.template import word_fill_placeholders
