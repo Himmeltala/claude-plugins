@@ -33,14 +33,6 @@ def _config_and_host(args: dict) -> HostConfig:
     return common.resolve_host(alias, config)
 
 
-def _ssh(host: HostConfig) -> SshTransport:
-    return SshTransport(host)
-
-
-def _smb(host: HostConfig) -> SmbTransport:
-    return SmbTransport(host)
-
-
 def tool_remote_hosts(args: dict):
     config = common.load_config()
     hosts = []
@@ -79,10 +71,9 @@ def _parse_ports(value):
 
 
 def tool_remote_probe(args: dict):
-    alias = args.get("alias")
+    alias = common.opt_str(args, "alias")
     if alias:
-        config = common.load_config()
-        host = common.resolve_host(common.require_str(args, "alias"), config).host
+        host = common.resolve_host(alias, common.load_config()).host
     else:
         host = common.require_str(args, "host")
     ports = _parse_ports(args.get("ports"))
@@ -98,7 +89,7 @@ def tool_remote_exec(args: dict):
     shell = common.opt_str(args, "shell")
     timeout = common.opt_int(args, "timeout", common.DEFAULT_TIMEOUT, 1, common.MAX_TIMEOUT)
     strip_ansi = common.opt_bool(args, "strip_ansi", False)
-    result = _ssh(host).exec(command, shell, timeout)
+    result = SshTransport(host).exec(command, shell, timeout)
     stdout, stderr = result.stdout, result.stderr
     if strip_ansi:
         stdout, stderr = common.strip_ansi(stdout), common.strip_ansi(stderr)
@@ -146,7 +137,7 @@ def tool_remote_upload(args: dict):
             raise ToolError("if_changed 只支持单文件上传")
         if host.smb_for_files:
             raise ToolError("SMB 传输不支持 if_changed，请用 SSH")
-        transport = _ssh(host)
+        transport = SshTransport(host)
         kind = transport.kind(remote, guard_timeout)
         target = transport.join(remote, local.name) if kind == "dir" else remote
         remote_hash = transport.sha256(target, guard_timeout).stdout.strip().lower()
@@ -161,7 +152,7 @@ def tool_remote_upload(args: dict):
         overwrite = overwrite or kind == "file"
     scp_error = None
     if not host.smb_for_files:
-        transport = _ssh(host)
+        transport = SshTransport(host)
         allow_unknown = host.can_fallback_to_smb()
         checked = guard_remote_overwrite(
             transport, remote, local.name, overwrite, guard_timeout, allow_unknown
@@ -199,7 +190,7 @@ def tool_remote_upload(args: dict):
             raise ToolError(f"无法确认远端文件是否存在，已拒绝上传：{remote}；确认可覆盖请传 overwrite=true")
     if local.is_dir():
         raise ToolError("SMB 上传不支持目录，请打包为文件或改用 SSH")
-    transport = _smb(host)
+    transport = SmbTransport(host)
     guard_remote_overwrite(transport, remote, local.name, overwrite, guard_timeout, False)
     if create_dirs:
         transport.ensure_dirs(remote, guard_timeout)
@@ -232,7 +223,7 @@ def tool_remote_download(args: dict):
     scp_error = None
     try:
         if not host.smb_for_files:
-            result = _ssh(host).download(remote, temp, timeout)
+            result = SshTransport(host).download(remote, temp, timeout)
             if result.exit_code == 0 and temp.exists():
                 os.replace(temp, local)
                 return {
@@ -243,7 +234,7 @@ def tool_remote_download(args: dict):
             scp_error = f"SCP 下载失败（退出码 {result.exit_code}）：{result.stderr or result.stdout}"
             if not can_fallback_to_smb(host, result.exit_code):
                 raise ToolError(scp_error)
-        result, share, remote_rel = _smb(host).download(remote, temp, timeout)
+        result, share, remote_rel = SmbTransport(host).download(remote, temp, timeout)
         if result.exit_code != 0 or not temp.exists():
             message = f"SMB 下载失败：{result.stderr or result.stdout}"
             raise ToolError(f"{scp_error}；{message}" if scp_error else message)
@@ -261,29 +252,26 @@ def tool_remote_download(args: dict):
             temp.unlink()
 
 
+def _list_data(host: HostConfig, transport: str, path: str, result, share=None) -> dict:
+    data = {
+        "alias": host.alias, "transport": transport, "path": path,
+        "exitCode": result.exit_code, "output": result.stdout or result.stderr,
+    }
+    if share is not None:
+        data["share"] = share
+    return data
+
+
 def tool_remote_list(args: dict):
     host = _config_and_host(args)
     path = common.opt_str(args, "path", ".") or "."
     timeout = common.opt_int(args, "timeout", common.DEFAULT_TIMEOUT, 1, common.MAX_TIMEOUT)
-    if host.is_windows and host.smb_for_files:
-        result, share, remote_rel = _smb(host).list(path, timeout)
-        return {
-            "alias": host.alias, "transport": "smb", "share": share,
-            "path": remote_rel, "exitCode": result.exit_code,
-            "output": result.stdout or result.stderr,
-        }
-    result = _ssh(host).list(path, timeout)
-    if can_fallback_to_smb(host, result.exit_code):
-        smb_result, share, remote_rel = _smb(host).list(path, timeout)
-        return {
-            "alias": host.alias, "transport": "smb", "share": share,
-            "path": remote_rel, "exitCode": smb_result.exit_code,
-            "output": smb_result.stdout or smb_result.stderr,
-        }
-    return {
-        "alias": host.alias, "transport": "ssh", "path": path,
-        "exitCode": result.exit_code, "output": result.stdout or result.stderr,
-    }
+    if not (host.is_windows and host.smb_for_files):
+        result = SshTransport(host).list(path, timeout)
+        if not can_fallback_to_smb(host, result.exit_code):
+            return _list_data(host, "ssh", path, result)
+    result, share, remote_rel = SmbTransport(host).list(path, timeout)
+    return _list_data(host, "smb", remote_rel, result, share)
 
 
 def _exec_host(args: dict) -> HostConfig:
@@ -298,7 +286,7 @@ def tool_remote_spawn(args: dict):
     command = common.require_str(args, "command")
     log_path = common.opt_str(args, "log")
     timeout = common.opt_int(args, "timeout", common.DEFAULT_TIMEOUT, 1, common.MAX_TIMEOUT)
-    info = _ssh(host).spawn(command, log_path, timeout)
+    info = SshTransport(host).spawn(command, log_path, timeout)
     data = {"alias": host.alias, "command": command, **info}
     if host.is_windows:
         data["note"] = "Windows 用 WMI 创建进程，不随 SSH 断开；进程身份是登录用户，输出合并写入 logPath"
@@ -311,7 +299,7 @@ def tool_remote_tail(args: dict):
     lines = common.opt_int(args, "lines", 50, 1, 5000)
     timeout = common.opt_int(args, "timeout", common.DEFAULT_TIMEOUT, 1, common.MAX_TIMEOUT)
     strip_ansi = common.opt_bool(args, "strip_ansi", False)
-    result = _ssh(host).tail(path, lines, timeout)
+    result = SshTransport(host).tail(path, lines, timeout)
     output = result.stdout or result.stderr
     if strip_ansi:
         output = common.strip_ansi(output)
@@ -323,12 +311,10 @@ def tool_remote_tail(args: dict):
 
 def tool_remote_kill(args: dict):
     host = _exec_host(args)
-    pid = args.get("pid")
-    if isinstance(pid, bool) or not isinstance(pid, int) or pid < 1:
-        raise ParamError("参数 pid 必须是正整数")
+    pid = _require_pid(args)
     force = common.opt_bool(args, "force", False)
     timeout = common.opt_int(args, "timeout", common.DEFAULT_TIMEOUT, 1, common.MAX_TIMEOUT)
-    result = _ssh(host).kill(pid, force, timeout)
+    result = SshTransport(host).kill(pid, force, timeout)
     return {
         "alias": host.alias, "pid": pid, "force": force,
         "exitCode": result.exit_code,
@@ -339,7 +325,7 @@ def tool_remote_kill(args: dict):
 def tool_remote_ports(args: dict):
     host = _exec_host(args)
     timeout = common.opt_int(args, "timeout", common.DEFAULT_TIMEOUT, 1, common.MAX_TIMEOUT)
-    result = _ssh(host).ports(timeout)
+    result = SshTransport(host).ports(timeout)
     return {
         "alias": host.alias, "exitCode": result.exit_code,
         "output": common.strip_ansi(result.stdout or result.stderr),
@@ -359,10 +345,10 @@ def tool_remote_wait(args: dict):
     seconds = common.opt_int(args, "timeout", 60, 1, 570)
     log_path = common.opt_str(args, "log")
     lines = common.opt_int(args, "lines", 20, 1, 5000)
-    transport = _ssh(host)
+    transport = SshTransport(host)
     result = transport.wait(pid, seconds, min(seconds + 30, common.MAX_TIMEOUT))
     output = result.stdout.strip()
-    status = "exited" if "exited" in output else "timeout" if "timeout" in output else "unknown"
+    status = output if output in ("exited", "timeout") else "unknown"
     data = {"alias": host.alias, "pid": pid, "status": status,
             "waitedSeconds": seconds, "exitCode": result.exit_code}
     if log_path:
@@ -378,7 +364,7 @@ def tool_remote_service(args: dict):
     if action != "list" and not name:
         raise ToolError("该动作需要 name")
     timeout = common.opt_int(args, "timeout", common.DEFAULT_TIMEOUT, 1, common.MAX_TIMEOUT)
-    result = _ssh(host).service(action, name or "", timeout)
+    result = SshTransport(host).service(action, name or "", timeout)
     data = {"alias": host.alias, "action": action, "name": name,
             "exitCode": result.exit_code,
             "output": common.strip_ansi(result.stdout or result.stderr)}
@@ -386,8 +372,8 @@ def tool_remote_service(args: dict):
     if wait_port:
         wait_timeout = common.opt_int(args, "wait_timeout", 30, 1, 570)
         started = time.monotonic()
-        probe = _ssh(host).wait_port(wait_port, wait_timeout,
-                                     min(wait_timeout + 30, common.MAX_TIMEOUT))
+        probe = SshTransport(host).wait_port(wait_port, wait_timeout,
+                                            min(wait_timeout + 30, common.MAX_TIMEOUT))
         output = (probe.stdout or "").strip()
         data["waitPort"] = wait_port
         data["portOpen"] = probe.exit_code == 0 or "open" in output
@@ -405,7 +391,7 @@ def tool_remote_schtask(args: dict):
     trigger = common.opt_str(args, "trigger")
     start_time = common.opt_str(args, "start_time")
     timeout = common.opt_int(args, "timeout", common.DEFAULT_TIMEOUT, 1, common.MAX_TIMEOUT)
-    result = _ssh(host).schtask(action, name or "", command, trigger, start_time, timeout)
+    result = SshTransport(host).schtask(action, name or "", command, trigger, start_time, timeout)
     return {"alias": host.alias, "action": action, "name": name,
             "exitCode": result.exit_code,
             "output": common.strip_ansi(result.stdout or result.stderr)}

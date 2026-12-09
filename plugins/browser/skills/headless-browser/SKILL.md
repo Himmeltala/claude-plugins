@@ -5,7 +5,7 @@ description: 通用无头浏览器操作：启动 Chromium、导航、点击、�
 
 # 无头浏览器操作
 
-MCP 服务名 `chromium`，工具前缀 `browser_`。一个 MCP 服务共用一个 Chromium 进程，每次 launch 新建隔离实例并返回 `instanceId`，后续调用带上它。除 `browser_launch` 与 `browser_image_text` 外都可传 `instanceId`；唯一实例时可省略。
+MCP 服务名 `chromium`，工具前缀 `browser_`。一个 MCP 服务共用一个 Chromium 进程，每次 launch 新建隔离实例并返回 `instanceId`，后续调用带上它。`browser_launch`、`browser_image_text`、`browser_info` 不按实例寻址；其余工具可传 `instanceId`，唯一实例时可省略。
 
 ## 基本流程
 

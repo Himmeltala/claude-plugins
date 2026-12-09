@@ -48,7 +48,10 @@ def handle_request(request: dict):
         return None
     request_id = request.get("id")
     method = request.get("method")
-    params = request.get("params") or {}
+    raw_params = request.get("params")
+    if raw_params is not None and not isinstance(raw_params, dict):
+        return _error(request_id, -32602, "params 必须是对象")
+    params: dict = raw_params if isinstance(raw_params, dict) else {}
 
     if method == "initialize":
         # 规范：支持客户端版本则回同版本，不支持则回自己支持的最新版本
@@ -77,7 +80,13 @@ def handle_request(request: dict):
 
     if method == "tools/call":
         name = params.get("name")
-        arguments = params.get("arguments") or {}
+        if not isinstance(name, str) or not name:
+            return _error(request_id, -32602, "缺少参数 name")
+        arguments = params.get("arguments")
+        if arguments is None:
+            arguments = {}
+        elif not isinstance(arguments, dict):
+            return _error(request_id, -32602, "arguments 必须是对象")
         item = remote_tools.TOOLS.get(name)
         if item is None:
             log.log_event({"event": "tool_call", "tool": name, "isError": True, "error": "unknown_tool"})

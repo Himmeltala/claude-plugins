@@ -66,7 +66,12 @@ async function startServer(t, extraEnv = {}) {
     call(name, args = {}) {
       return new Promise((resolve, reject) => {
         const mid = ++id
-        waits.set(mid, (msg) => msg.error ? reject(new Error(msg.error.message)) : resolve(parseResult(msg.result)))
+        waits.set(mid, (msg) => {
+          if (msg.error) return reject(new Error(msg.error.message))
+          // 规范：工具执行错误是 isError=true 的结果，客户端按失败处理
+          if (msg.result?.isError) return reject(new Error(msg.result.content?.[0]?.text || '工具执行失败'))
+          resolve(parseResult(msg.result))
+        })
         child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: mid, method: 'tools/call', params: { name, arguments: args } }) + '\n')
       })
     },

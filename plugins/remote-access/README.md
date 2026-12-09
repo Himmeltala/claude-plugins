@@ -104,15 +104,16 @@ claude plugin install remote-access@himmeltala-claude-plugins
 - 密码经 `SSHPASS` 环境变量或临时 `smbclient -A` 文件传递，不放进 argv。
 - 工具结果不返回密码。
 - 上传默认拒绝覆盖远端文件，下载默认拒绝覆盖本地文件。
-- 命令默认 30 秒超时；文件传输默认 300 秒；最大 600 秒；输出截断到 64KB。
+- 命令默认 30 秒超时，最大 600 秒；文件传输默认 300 秒，最大 3600 秒；输出截断到 64KB。
 - SCP 只在 SSH 连接失败（退出码 255）时回退 SMB，认证、权限、路径错误原样返回。
 - 删除、关机、重启等危险命令由 skill 要求先确认。
 - Windows 未开 OpenSSH 时，命令工具直接报错；按 `skills/remote-access/references/windows-openssh.md` 启用。
 
 ## 返回约定
 
-- `remote_exec`、`remote_list`：连接成功即返回结果；非零退出码放在 `exitCode`，由调用方判断，不抛工具异常。
-- `remote_upload`、`remote_download`：失败抛工具异常；SCP 失败后 SMB 回退成功时，结果带 `scpError` 保留原始错误。
+- `remote_exec`、`remote_list`：连接成功即返回结果；非零退出码放在 `exitCode`，由调用方判断。
+- 失败以 `isError: true` 的工具结果返回，错误信息在 `content`；参数不合法按协议错误返回，服务不中断。
+- `remote_upload`、`remote_download`：SCP 失败后 SMB 回退成功时，结果带 `scpError` 保留原始错误。
 - `remote_probe`、`remote_hosts`：只返回探测与清单数据，不执行变更。
 
 ## 日志

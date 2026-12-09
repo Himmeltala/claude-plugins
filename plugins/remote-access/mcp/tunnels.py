@@ -56,8 +56,7 @@ def _next_id(alias: str) -> str:
 
 def start(host: HostConfig, local_host: str, local_port: int,
           remote_host: str, remote_port: int, timeout: float = 5.0) -> dict:
-    if local_port < 1 or local_port > 65535 or remote_port < 1 or remote_port > 65535:
-        raise ToolError("端口必须在 1-65535 之间")
+    # 端口范围由工具层 opt_int 校验，这里只处理运行时状态
     if common.port_state("127.0.0.1", local_port) == "open":
         raise ToolError(f"本地端口已被占用：{local_host}:{local_port}")
     auth, env = _auth_prefix(host)

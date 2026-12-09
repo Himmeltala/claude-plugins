@@ -15,6 +15,7 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { createProtocol } from './protocol.mjs'
 
 const CHROMIUM = process.env.CHROMIUM_BIN || '/usr/bin/chromium'
 const TESSERACT = process.env.TESSERACT_BIN || '/usr/bin/tesseract'
@@ -24,7 +25,6 @@ const DEBUG_PORT = Number(process.env.BROWSER_PORT || 9444)
 const PROBE_HOSTS = ['127.0.0.1', '[::1]']
 const DEFAULT_WAIT_MS = 2000
 const DEFAULT_TIMEOUT_MS = 30000
-const DEFAULT_NAV_TIMEOUT_MS = 30000
 const DEFAULT_EVAL_MAX_CHARS = 20000
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -646,7 +646,7 @@ async function newPage(inst, args = {}) {
   return { ok: true, targetId, url, switched: args.switch !== false }
 }
 
-async function navigate(inst, url, waitMs = DEFAULT_WAIT_MS, readyText = null, timeoutMs = DEFAULT_NAV_TIMEOUT_MS) {
+async function navigate(inst, url, waitMs = DEFAULT_WAIT_MS, readyText = null, timeoutMs = DEFAULT_TIMEOUT_MS) {
   await leaveFrame(inst)
   // 慢页面可能让 Page.navigate 长时间不返回；超时后停止加载，把状态交给调用方判断。
   let timedOut = false
@@ -718,7 +718,7 @@ async function saveStorage(inst, file) {
   }
 }
 
-async function loadStorage(inst, file, url = null, timeoutMs = DEFAULT_NAV_TIMEOUT_MS) {
+async function loadStorage(inst, file, url = null, timeoutMs = DEFAULT_TIMEOUT_MS) {
   const target = path.resolve(file)
   const state = JSON.parse(await fsp.readFile(target, 'utf8'))
   const cookies = (state.cookies || []).map(normalizeCookie)
@@ -784,16 +784,6 @@ async function waitForTextGone(inst, text, timeoutMs = DEFAULT_TIMEOUT_MS, deep 
   while (Date.now() < end) {
     const t = await evalJs(inst, deep ? deepTextExpr() : 'document.body ? document.body.innerText : ""')
     if (!t || !t.includes(text)) return true
-    await sleep(300)
-  }
-  return false
-}
-
-async function waitForSelector(inst, selector, timeoutMs = DEFAULT_TIMEOUT_MS, deep = false) {
-  const expr = `(() => { ${deep ? DEEP_FNS : ''}; return !!${deep ? 'deepQuery' : 'document.querySelector'}(${JSON.stringify(selector)}) })()`
-  const end = Date.now() + timeoutMs
-  while (Date.now() < end) {
-    if (await evalJs(inst, expr)) return true
     await sleep(300)
   }
   return false
@@ -885,8 +875,7 @@ function clickFindExpr(args, trusted, index) {
 }
 
 async function pageTargetIds(inst) {
-  const { targetInfos } = await send('Target.getTargets', {}, null, inst.id)
-  return targetInfos.filter((t) => t.type === 'page' && t.browserContextId === inst.contextId).map((t) => t.targetId)
+  return (await pageTargets(inst)).map((t) => t.targetId)
 }
 
 async function pageTargets(inst) {
@@ -1795,6 +1784,8 @@ const registry = [
   {
     name: 'browser_launch',
     description: '新建一个隔离的浏览器实例，返回 instanceId；重复调用得到多个互不共享登录态的实例',
+    scope: 'global',
+    queue: false,
     inputSchema: {
       type: 'object',
       properties: {
@@ -1820,7 +1811,7 @@ const registry = [
       },
       required: ['url'],
     },
-    run: (inst, args) => navigate(inst, args.url, args.waitMs ?? DEFAULT_WAIT_MS, args.readyText, args.timeoutMs ?? DEFAULT_NAV_TIMEOUT_MS),
+    run: (inst, args) => navigate(inst, args.url, args.waitMs ?? DEFAULT_WAIT_MS, args.readyText, args.timeoutMs ?? DEFAULT_TIMEOUT_MS),
   },
   {
     name: 'browser_click',
@@ -1868,6 +1859,8 @@ const registry = [
   {
     name: 'browser_wait_for_response',
     description: '等待某个接口响应；可按 URL 子串与状态码匹配，调用前已到达的响应也能命中，超时报错并列出最近响应',
+    queue: false,
+    needsTarget: false,
     inputSchema: {
       type: 'object',
       properties: {
@@ -1992,7 +1985,7 @@ const registry = [
       let found
       if (args.textGone) found = await waitForTextGone(inst, args.textGone, args.timeoutMs ?? DEFAULT_TIMEOUT_MS, !!args.deep)
       else if (args.selector && args.state) found = await waitForState(inst, args.selector, args.state, args.timeoutMs ?? DEFAULT_TIMEOUT_MS, !!args.deep)
-      else if (args.selector) found = await waitForSelector(inst, args.selector, args.timeoutMs ?? DEFAULT_TIMEOUT_MS, !!args.deep)
+      else if (args.selector) found = await waitForState(inst, args.selector, 'attached', args.timeoutMs ?? DEFAULT_TIMEOUT_MS, !!args.deep)
       else if (args.text) found = await waitForText(inst, args.text, args.timeoutMs ?? DEFAULT_TIMEOUT_MS, !!args.deep)
       else throw new Error('需要 text、textGone 或 selector')
       return { found, ok: found, ...(args.state ? { state: args.state } : {}) }
@@ -2133,11 +2126,12 @@ const registry = [
       },
       required: ['path'],
     },
-    run: (inst, args) => loadStorage(inst, args.path, args.url ?? null, args.timeoutMs ?? DEFAULT_NAV_TIMEOUT_MS),
+    run: (inst, args) => loadStorage(inst, args.path, args.url ?? null, args.timeoutMs ?? DEFAULT_TIMEOUT_MS),
   },
   {
     name: 'browser_new_page',
     description: '在本实例新建标签页，默认立即切换过去；用于摆脱弹窗拦截或并行多页',
+    needsTarget: false,
     inputSchema: {
       type: 'object',
       properties: {
@@ -2208,6 +2202,8 @@ const registry = [
   {
     name: 'browser_wait_download',
     description: '等待下载完成并返回文件路径；可指定文件名，超时报错并列出当前下载',
+    queue: false,
+    needsTarget: false,
     inputSchema: {
       type: 'object',
       properties: {
@@ -2278,6 +2274,8 @@ const registry = [
   {
     name: 'browser_info',
     description: '查看插件版本、Chromium 与 tesseract 路径及存在性、调试端口、profile 与实例摘要，用于排查连接问题',
+    scope: 'global',
+    queue: false,
     inputSchema: { type: 'object', properties: {} },
     run: () => browserInfo(),
   },
@@ -2304,6 +2302,8 @@ const registry = [
   {
     name: 'browser_image_text',
     description: '用本机 tesseract 识别本地图片文字，返回纯文本；不需要浏览器实例，只出文字，不描述布局与图形',
+    scope: 'global',
+    queue: false,
     inputSchema: {
       type: 'object',
       properties: {
@@ -2318,6 +2318,8 @@ const registry = [
   {
     name: 'browser_close',
     description: '关闭一个实例（传 instanceId）或全部实例（all: true）；关闭实例会立即中止其未完成的调用',
+    scope: 'global',
+    queue: false,
     inputSchema: {
       type: 'object',
       properties: {
@@ -2330,66 +2332,32 @@ const registry = [
   },
 ]
 
-const tools = registry.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }))
-const toolByName = new Map(registry.map((t) => [t.name, t]))
+// 注册表默认按实例寻址并排队；启动、关闭等全局工具用 scope 与 queue 声明差异。
+const REGISTRY_DEFAULTS = { scope: 'instance', queue: true, needsTarget: true }
+const entries = registry.map((tool) => ({ ...REGISTRY_DEFAULTS, ...tool }))
+const tools = entries.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }))
+const toolByName = new Map(entries.map((tool) => [tool.name, tool]))
 
-async function runTool(inst, name, args = {}) {
+// 全局工具不碰实例；实例工具按实例排队，queue=false 等待类工具直接执行，关闭才能立即取消在途调用。
+async function callTool(name, args = {}) {
   const tool = toolByName.get(name)
-  if (!tool) throw new Error('未知工具：' + name)
-  if (!instances.has(inst.id)) throw new Error('实例已关闭')
-  if (!inst.targetId && name !== 'browser_new_page' && name !== 'browser_close') {
-    throw new Error('实例没有可用页面，先调用 browser_new_page')
-  }
-  return tool.run(inst, args)
-}
-
-// 工具按实例排队；启动与关闭不排队，关闭要能立即取消在途调用。
-async function dispatchTool(name, args = {}) {
-  if (name === 'browser_launch') return launchInstance(args)
-  if (name === 'browser_close') return closeTool(args)
-  if (name === 'browser_image_text') return imageText(args)
-  if (name === 'browser_info') return browserInfo()
-  if (name === 'browser_wait_download') {
-    if (!ws) throw new Error('浏览器未启动，先调用 browser_launch')
-    const id = resolveInstanceId([...instances.keys()], args.instanceId)
-    return waitDownload(instances.get(id), args)
-  }
-  if (name === 'browser_wait_for_response') {
-    if (!ws) throw new Error('浏览器未启动，先调用 browser_launch')
-    const id = resolveInstanceId([...instances.keys()], args.instanceId)
-    return waitForResponse(instances.get(id), args)
-  }
-  if (!ws) throw new Error('浏览器未启动，先调用 browser_launch')
+  if (tool.scope === 'global') return tool.run(null, args)
   const id = resolveInstanceId([...instances.keys()], args.instanceId)
   const inst = instances.get(id)
-  const result = inst.queue.then(() => runTool(inst, name, args))
+  if (!inst || inst.closed) throw new Error('实例已关闭')
+  if (tool.needsTarget && !inst.targetId) throw new Error('实例没有可用页面，先调用 browser_new_page')
+  if (!tool.queue) return tool.run(inst, args)
+  const result = inst.queue.then(() => tool.run(inst, args))
   inst.queue = result.catch(() => {})
   return result
 }
 
+const SERVER_INFO = { name: 'chromium', version: PLUGIN_VERSION }
+const protocol = createProtocol({ tools, serverInfo: SERVER_INFO, callTool })
+
 function sendMsg(obj) { process.stdout.write(JSON.stringify(obj) + '\n') }
 
-async function handleMessage(msg) {
-  try {
-    if (msg.method === 'initialize') {
-      sendMsg({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'chromium', version: PLUGIN_VERSION } } })
-    } else if (msg.method === 'tools/list') {
-      sendMsg({ jsonrpc: '2.0', id: msg.id, result: { tools } })
-    } else if (msg.method === 'tools/call') {
-      const { name, arguments: args = {} } = msg.params || {}
-      const result = await dispatchTool(name, args)
-      sendMsg({ jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result, null, 2) }] } })
-    } else if (msg.method === 'ping') {
-      sendMsg({ jsonrpc: '2.0', id: msg.id, result: {} })
-    } else {
-      sendMsg({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'Method not found: ' + msg.method } })
-    }
-  } catch (e) {
-    sendMsg({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message: e.message } })
-  }
-}
-
-// 消息各自独立处理：同一实例内由实例队列串行，不同实例并行。
+// 消息各自独立处理：同一实例内由实例队列串行，不同实例并行；协议细节交给协议层。
 function startServer() {
   let buffer = ''
   process.stdin.setEncoding('utf8')
@@ -2400,10 +2368,7 @@ function startServer() {
       const line = buffer.slice(0, idx).trim()
       buffer = buffer.slice(idx + 1)
       if (!line) continue
-      let msg
-      try { msg = JSON.parse(line) } catch { continue }
-      if (msg.id === undefined) continue
-      handleMessage(msg)
+      protocol.handleLine(line).then((response) => { if (response) sendMsg(response) })
     }
   })
   process.stdin.resume()

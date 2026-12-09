@@ -49,7 +49,7 @@ description: 连接 Linux 与 Windows 远程主机：SSH 执行命令、SCP 传�
 | 结束远端进程 | `remote_kill` |
 | 看已监听端口 | `remote_ports` |
 | 服务启停与状态 | `remote_service`，可加 `wait_port` |
-| 浏览器访问远端内网端口 | `remote_tunnel_start`，用完 `remote_tunnel_stop` |
+| 浏览器访问远端内网端口 | `remote_tunnel_start`；`remote_tunnel_list` 查看存活隧道，用完 `remote_tunnel_stop` |
 | Windows 计划任务 | `remote_schtask` |
 | 上传、下载、列目录 | `remote_upload`、`remote_download`、`remote_list` |
 
@@ -92,7 +92,7 @@ description: 连接 Linux 与 Windows 远程主机：SSH 执行命令、SCP 传�
 {"alias": "win185", "action": "create", "name": "MyJob", "command": "D:\\app\\run.bat", "trigger": "startup"}
 ```
 
-- `remote_service` 动作：`list`、`status`、`start`、`stop`、`restart`；Linux 走 systemctl，Windows 走 Get-Service。`wait_port` 等端口打开。
+- `remote_service` 动作：`list`、`status`、`start`、`stop`、`restart`；Linux 走 systemctl，Windows 走 Get-Service。`wait_port` 等端口打开，配 `wait_timeout`（默认 30 秒，最大 570）。
 - `remote_schtask` 仅 Windows，动作 `list`、`query`、`create`、`run`、`delete`、`enable`、`disable`；`trigger` 取 `startup`（默认）、`logon`、`once`，`once` 必须给 `start_time`（`yyyy-MM-dd HH:mm`）。
 
 ## 传文件
@@ -105,7 +105,7 @@ description: 连接 Linux 与 Windows 远程主机：SSH 执行命令、SCP 传�
 
 - 上传默认不覆盖远端同名文件，下载默认不覆盖本地；需要覆盖传 `overwrite: true`。上传默认自动建缺失父目录，不想建传 `create_dirs: false`。
 - 重复部署用 `if_changed: true`：SHA256 相同跳过并返回 `skipped`，仅限 SSH 单文件，SMB 不支持。
-- 传输默认超时 300 秒，可用 `timeout` 调到最大 600 秒。
+- 传输默认超时 300 秒，可用 `timeout` 调到最大 3600 秒。
 - Windows 有 SSH 走 SCP；只有 SSH 连接失败（退出码 255）且配了 `smb_share` 才回退 SMB，认证或路径错误直接报出。SMB 不支持目录，先打包。
 - `remote_upload` 传 `backup: true` 时覆盖前在远端备份，结果带 sha256。SMB 路径可写共享相对路径。
 
@@ -129,6 +129,7 @@ Linux：xfreerdp /v:11.1.1.185 /u:administrator /p:<密码> /f
 3. SMB 失败看共享名、账号权限与路径映射。
 4. 需要复盘看 `~/.local/state/claude-remote/remote-access.log`；默认只有元数据，设 `REMOTE_ACCESS_LOG_LEVEL=debug` 才记截断后的命令与输出。
 5. 密码错误不重试轰炸账号；让用户核对或改用密钥。
+6. 工具执行失败以 `isError` 结果返回，错误信息在 `content`；参数不合法按 JSON-RPC 协议错误返回。
 
 ## 安全
 

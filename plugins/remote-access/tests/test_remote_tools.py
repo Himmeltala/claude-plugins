@@ -623,6 +623,33 @@ class TestProtocol(unittest.TestCase):
         self.assertEqual(resp["error"]["code"], -32602)
         self.assertIn("host", resp["error"]["message"])
 
+    def test_execution_error_is_tool_result(self):
+        resp = rpc(self.proc, {"jsonrpc": "2.0", "id": 9, "method": "tools/call",
+                               "params": {"name": "remote_tunnel_stop", "arguments": {"id": "missing"}}})
+        self.assertNotIn("error", resp)
+        self.assertTrue(resp["result"]["isError"])
+        self.assertIn("隧道不存在", resp["result"]["content"][0]["text"])
+
+    def test_params_not_object_is_protocol_error(self):
+        resp = rpc(self.proc, {"jsonrpc": "2.0", "id": 10, "method": "ping", "params": [1]})
+        self.assertEqual(resp["error"]["code"], -32602)
+
+    def test_arguments_not_object_is_protocol_error(self):
+        resp = rpc(self.proc, {"jsonrpc": "2.0", "id": 11, "method": "tools/call",
+                               "params": {"name": "remote_hosts", "arguments": [1]}})
+        self.assertEqual(resp["error"]["code"], -32602)
+
+    def test_tool_name_not_string_is_protocol_error(self):
+        resp = rpc(self.proc, {"jsonrpc": "2.0", "id": 12, "method": "tools/call",
+                               "params": {"name": {"x": 1}, "arguments": {}}})
+        self.assertEqual(resp["error"]["code"], -32602)
+
+    def test_parse_error(self):
+        self.proc.stdin.write("{bad json\n")
+        self.proc.stdin.flush()
+        resp = json.loads(self.proc.stdout.readline())
+        self.assertEqual(resp["error"]["code"], -32700)
+
     def test_tool_call_writes_log_file(self):
         rpc(self.proc, {"jsonrpc": "2.0", "id": 4, "method": "tools/call",
                         "params": {"name": "remote_hosts", "arguments": {}}})
