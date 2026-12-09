@@ -598,6 +598,31 @@ class TestProtocol(unittest.TestCase):
         resp = rpc(self.proc, {"jsonrpc": "2.0", "id": 3, "method": "no/such"})
         self.assertEqual(resp["error"]["code"], -32601)
 
+    def test_initialize_version_negotiation(self):
+        init = rpc(self.proc, {
+            "jsonrpc": "2.0", "id": 5, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                       "clientInfo": {"name": "test", "version": "0"}},
+        })
+        self.assertEqual(init["result"]["protocolVersion"], "2024-11-05")
+        same = rpc(self.proc, {
+            "jsonrpc": "2.0", "id": 6, "method": "initialize",
+            "params": {"protocolVersion": "2024-11-05", "capabilities": {},
+                       "clientInfo": {"name": "test", "version": "0"}},
+        })
+        self.assertEqual(same["result"]["protocolVersion"], "2024-11-05")
+
+    def test_unknown_tool_is_protocol_error(self):
+        resp = rpc(self.proc, {"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                               "params": {"name": "no_such_tool", "arguments": {}}})
+        self.assertEqual(resp["error"]["code"], -32602)
+
+    def test_invalid_arguments_is_protocol_error(self):
+        resp = rpc(self.proc, {"jsonrpc": "2.0", "id": 8, "method": "tools/call",
+                               "params": {"name": "remote_probe", "arguments": {}}})
+        self.assertEqual(resp["error"]["code"], -32602)
+        self.assertIn("host", resp["error"]["message"])
+
     def test_tool_call_writes_log_file(self):
         rpc(self.proc, {"jsonrpc": "2.0", "id": 4, "method": "tools/call",
                         "params": {"name": "remote_hosts", "arguments": {}}})

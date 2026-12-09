@@ -35,6 +35,11 @@ class ToolError(Exception):
     pass
 
 
+class ParamError(ToolError):
+    # 参数校验失败；MCP 规范把 Invalid arguments 列为协议错误，server 按 -32602 返回
+    pass
+
+
 @dataclass
 class ExecResult:
     exit_code: int
@@ -100,32 +105,32 @@ class HostConfig:
 def require_str(args: dict, key: str) -> str:
     value = args.get(key)
     if not isinstance(value, str) or not value.strip():
-        raise ToolError(f"缺少参数 {key}，或不是非空字符串")
+        raise ParamError(f"缺少参数 {key}，或不是非空字符串")
     return value
 
 
 def opt_str(args: dict, key: str, default=None):
     value = args.get(key, default)
     if value is not None and not isinstance(value, str):
-        raise ToolError(f"参数 {key} 必须是字符串")
+        raise ParamError(f"参数 {key} 必须是字符串")
     return value
 
 
 def opt_int(args: dict, key: str, default: int, minimum=None, maximum=None) -> int:
     value = args.get(key, default)
     if isinstance(value, bool) or not isinstance(value, int):
-        raise ToolError(f"参数 {key} 必须是整数")
+        raise ParamError(f"参数 {key} 必须是整数")
     if minimum is not None and value < minimum:
-        raise ToolError(f"参数 {key} 不能小于 {minimum}")
+        raise ParamError(f"参数 {key} 不能小于 {minimum}")
     if maximum is not None and value > maximum:
-        raise ToolError(f"参数 {key} 不能大于 {maximum}")
+        raise ParamError(f"参数 {key} 不能大于 {maximum}")
     return value
 
 
 def opt_bool(args: dict, key: str, default: bool) -> bool:
     value = args.get(key, default)
     if not isinstance(value, bool):
-        raise ToolError(f"参数 {key} 必须是布尔值")
+        raise ParamError(f"参数 {key} 必须是布尔值")
     return value
 
 

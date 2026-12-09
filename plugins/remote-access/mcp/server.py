@@ -15,8 +15,10 @@ from pathlib import Path
 
 import log
 import remote_tools
+from common import ParamError
 
 DEFAULT_PROTOCOL = "2024-11-05"
+SUPPORTED_PROTOCOLS = {DEFAULT_PROTOCOL}
 
 
 def _server_info() -> dict:
@@ -49,7 +51,10 @@ def handle_request(request: dict):
     params = request.get("params") or {}
 
     if method == "initialize":
-        version = params.get("protocolVersion") or DEFAULT_PROTOCOL
+        # 规范：支持客户端版本则回同版本，不支持则回自己支持的最新版本
+        version = params.get("protocolVersion")
+        if version not in SUPPORTED_PROTOCOLS:
+            version = DEFAULT_PROTOCOL
         return {
             "jsonrpc": "2.0",
             "id": request_id,
@@ -76,17 +81,23 @@ def handle_request(request: dict):
         item = remote_tools.TOOLS.get(name)
         if item is None:
             log.log_event({"event": "tool_call", "tool": name, "isError": True, "error": "unknown_tool"})
-            return {
-                "jsonrpc": "2.0",
-                "id": request_id,
-                "result": _tool_text(f"未知工具：{name}", True),
-            }
+            return _error(request_id, -32602, f"未知工具：{name}")
         started = time.monotonic()
         base = {"event": "tool_call", "tool": name, "alias": arguments.get("alias")}
         if log.debug_enabled():
             base["arguments"] = log.redact(json.dumps(arguments, ensure_ascii=False))[:1000]
         try:
             data = item["handler"](arguments)
+        except ParamError as exc:
+            # 规范把 Invalid arguments 列为协议错误，回 JSON-RPC -32602
+            base.update({
+                "durationMs": int((time.monotonic() - started) * 1000),
+                "isError": True,
+                "error": type(exc).__name__,
+                "message": log.redact(str(exc))[:1000],
+            })
+            log.log_event(base)
+            return _error(request_id, -32602, log.redact(str(exc))[:1000])
         except Exception as exc:
             traceback.print_exc(file=sys.stderr)
             base.update({

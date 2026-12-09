@@ -14,7 +14,7 @@ from pathlib import Path
 
 import common
 import tunnels
-from common import HostConfig, ToolError
+from common import HostConfig, ParamError, ToolError
 from policies import (
     SSH_CONNECTION_ERROR_EXIT,
     can_fallback_to_smb,
@@ -65,15 +65,15 @@ def _parse_ports(value):
     elif isinstance(value, list):
         raw = value
     else:
-        raise ToolError("参数 ports 必须是数组或逗号分隔字符串")
+        raise ParamError("参数 ports 必须是数组或逗号分隔字符串")
     ports = []
     for item in raw:
         try:
             port = int(item)
         except (TypeError, ValueError) as exc:
-            raise ToolError(f"端口不是整数：{item}") from exc
+            raise ParamError(f"端口不是整数：{item}") from exc
         if port < 1 or port > 65535:
-            raise ToolError(f"端口超出范围：{port}")
+            raise ParamError(f"端口超出范围：{port}")
         ports.append(port)
     return ports or DEFAULT_PORTS
 
@@ -325,7 +325,7 @@ def tool_remote_kill(args: dict):
     host = _exec_host(args)
     pid = args.get("pid")
     if isinstance(pid, bool) or not isinstance(pid, int) or pid < 1:
-        raise ToolError("参数 pid 必须是正整数")
+        raise ParamError("参数 pid 必须是正整数")
     force = common.opt_bool(args, "force", False)
     timeout = common.opt_int(args, "timeout", common.DEFAULT_TIMEOUT, 1, common.MAX_TIMEOUT)
     result = _ssh(host).kill(pid, force, timeout)
@@ -349,7 +349,7 @@ def tool_remote_ports(args: dict):
 def _require_pid(args: dict) -> int:
     pid = args.get("pid")
     if isinstance(pid, bool) or not isinstance(pid, int) or pid < 1:
-        raise ToolError("参数 pid 必须是正整数")
+        raise ParamError("参数 pid 必须是正整数")
     return pid
 
 
@@ -416,7 +416,7 @@ def tool_remote_tunnel_start(args: dict):
     local_port = common.opt_int(args, "local_port", 0, 0, 65535)
     remote_port = common.opt_int(args, "remote_port", 0, 0, 65535)
     if not local_port or not remote_port:
-        raise ToolError("local_port 和 remote_port 必填，范围 1-65535")
+        raise ParamError("local_port 和 remote_port 必填，范围 1-65535")
     local_host = common.opt_str(args, "local_host", "127.0.0.1") or "127.0.0.1"
     remote_host = common.opt_str(args, "remote_host", "127.0.0.1") or "127.0.0.1"
     timeout = common.opt_int(args, "timeout", 5, 1, 60)
