@@ -1,6 +1,6 @@
 {
   "name": "http-debug",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "接口调试与证据截图：用 curl 调用 HTTP 接口，把请求、响应、状态码生成 Postman 风格截图页，目标在远端时借助 remote-access 执行。",
   "author": {
     "name": "Himmeltala"
