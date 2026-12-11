@@ -1,0 +1,114 @@
+<!--
+ * @Author: Himmeltala
+ * @Date: 2026-12-11 13:10:00
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-11 13:40:00
+ * @FilePath: \plugins\http-debug\cli\http_shot_template.html
+ * @Description: Postman 风格接口证据截图模板样例，支持暗色与亮色主题，可直接改样式。
+-->
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<style>
+  html {
+    color-scheme: dark;
+    --page-bg: #1c1c1c;
+    --top-bg: #2b2b2b;
+    --top-border: #3a3a3a;
+    --tabbar-bg: #212121;
+    --tab-active: #2b2b2b;
+    --tab-color: #b8b8b8;
+    --text: #e6e6e6;
+    --label: #909090;
+    --panel-bg: #262626;
+    --panel-border: #383838;
+    --input-bg: #1f1f1f;
+    --code-bg: #1f1f1f;
+    --row-even: #2a2a2a;
+    --ok: #6bbe82;
+    --warn: #e3a33c;
+    --err: #f0616d;
+    --key: #c678dd;
+    --str: #98c379;
+    --num: #d19a66;
+    --lit: #56b6c2;
+  }
+  html[data-theme="light"] {
+    color-scheme: light;
+    --page-bg: #f7f7f7;
+    --top-bg: #fff;
+    --top-border: #dcdcdc;
+    --tabbar-bg: #f2f2f2;
+    --tab-active: #fff;
+    --tab-color: #555;
+    --text: #242424;
+    --label: #7a7a7a;
+    --panel-bg: #fff;
+    --panel-border: #e0e0e0;
+    --input-bg: #fff;
+    --code-bg: #fbfbfb;
+    --row-even: #f6f6f6;
+    --ok: #2f9e44;
+    --warn: #b26a00;
+    --err: #d6336c;
+    --key: #9c36b5;
+    --str: #2f9e44;
+    --num: #e8590c;
+    --lit: #0c8599;
+  }
+  body { font-family: "Noto Sans CJK SC", "Noto Sans CJK TC", -apple-system, sans-serif; margin: 0; background: var(--page-bg); color: var(--text); }
+  .topbar { display: flex; align-items: center; gap: 10px; background: var(--top-bg); border-bottom: 1px solid var(--top-border); padding: 8px 14px; font-size: 13px; font-weight: 600; }
+  .topbar .dot { width: 10px; height: 10px; background: var(--warn); border-radius: 50%; }
+  .tabbar { display: flex; background: var(--tabbar-bg); border-bottom: 1px solid var(--top-border); padding: 0 12px; font-size: 12px; }
+  .tab { padding: 7px 14px; color: var(--tab-color); border-right: 1px solid var(--panel-border); }
+  .tab.active { background: var(--tab-active); color: var(--text); border-top: 2px solid var(--warn); margin-top: -2px; }
+  .workspace { padding: 12px 14px; }
+  .urlbar { display: flex; align-items: stretch; border: 1px solid var(--panel-border); background: var(--input-bg); border-radius: 3px; overflow: hidden; margin-bottom: 10px; }
+  .method { display: flex; align-items: center; padding: 7px 12px; font-weight: 700; font-size: 13px; border-right: 1px solid var(--panel-border); min-width: 74px; justify-content: center; color: var(--warn); }
+  .url { flex: 1; display: flex; align-items: center; padding: 7px 12px; font-size: 13px; word-break: break-all; }
+  .send { display: flex; align-items: center; padding: 7px 18px; background: #2d6cdf; color: #fff; font-size: 13px; font-weight: 600; }
+  .meta-row { display: flex; gap: 14px; align-items: center; margin-bottom: 8px; font-size: 12px; color: var(--label); }
+  .status { font-weight: 700; padding: 2px 8px; border-radius: 3px; color: var(--ok); background: rgba(107, 190, 130, .12); }
+  .subtabs { display: flex; gap: 18px; border-bottom: 1px solid var(--panel-border); font-size: 12px; color: var(--tab-color); padding: 0 2px; }
+  .subtabs span { padding: 6px 2px; }
+  .subtabs span.active { color: var(--text); border-bottom: 2px solid var(--warn); }
+  .panel { background: var(--panel-bg); border: 1px solid var(--panel-border); border-top: none; }
+  .panel > pre { margin: 0; padding: 10px 12px; font-size: 12px; line-height: 1.55; white-space: pre-wrap; word-break: break-all; background: var(--code-bg); font-family: "JetBrains Mono", "Noto Sans Mono CJK SC", monospace; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  th { text-align: left; font-weight: 600; color: var(--label); background: var(--top-bg); border-bottom: 1px solid var(--panel-border); padding: 5px 10px; }
+  td { border-bottom: 1px solid var(--panel-border); padding: 5px 10px; word-break: break-all; }
+  .k { color: var(--key); }
+  .s { color: var(--str); }
+  .n { color: var(--num); }
+  .l { color: var(--lit); }
+  .mark { outline: 2px solid var(--err); outline-offset: -2px; }
+  .section { margin-bottom: 14px; }
+</style>
+</head>
+<body>
+  <div class="topbar"><span class="dot"></span>http-debug</div>
+  <div class="tabbar"><span class="tab active">POST http://127.0.0.1:18080/cameras/previewURLs</span></div>
+  <div class="workspace">
+    <div class="urlbar"><span class="method">POST</span><span class="url">http://127.0.0.1:18080/cameras/previewURLs</span><span class="send">Send</span></div>
+    <div class="section">
+      <div class="subtabs"><span class="active">请求</span><span>Headers</span><span>Body</span></div>
+      <div class="panel">
+        <table><tr><th>Key</th><th>Value</th></tr><tr><td>Content-Type</td><td>application/json</td></tr></table>
+        <pre><span class="k">&quot;cameraIndexCode&quot;</span>: <span class="s">&quot;6b667cca...&quot;</span></pre>
+      </div>
+    </div>
+    <div class="section">
+      <div class="meta-row"><span>Response</span><span class="status">200 OK</span><span>83 ms</span><span>119 B</span></div>
+      <div class="subtabs"><span class="active">Body</span><span>Headers</span></div>
+      <div class="panel mark"><pre>{
+  <span class="k">&quot;code&quot;</span>: <span class="s">&quot;0&quot;</span>,
+  <span class="k">&quot;msg&quot;</span>: <span class="s">&quot;success&quot;</span>,
+  <span class="k">&quot;data&quot;</span>: {
+    <span class="k">&quot;url&quot;</span>: <span class="s">&quot;rtsp://...&quot;</span>
+  }
+}</pre></div>
+    </div>
+  </div>
+</body>
+</html>

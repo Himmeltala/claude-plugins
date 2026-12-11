@@ -155,6 +155,22 @@
         "mcp"
       ],
       "source": "./plugins/remote-access"
+    },
+    {
+      "name": "http-debug",
+      "description": "接口调试与证据截图：用 curl 调用 HTTP 接口，把请求、响应、状态码、耗时生成 Postman 风格截图页；目标在远端时借助 remote-access 执行。",
+      "author": {
+        "name": "Himmeltala"
+      },
+      "category": "development",
+      "keywords": [
+        "http",
+        "curl",
+        "api",
+        "debug",
+        "screenshot"
+      ],
+      "source": "./plugins/http-debug"
     }
   ]
 }
