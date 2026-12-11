@@ -42,11 +42,11 @@ curl -s -m 30 -X POST 'http://127.0.0.1:18080/cameras/previewURLs' \
 
 ## 证据截图
 
-规则：一次请求一张图，图上只有请求与响应，不写说明文字。默认不画红框；确实需要强调某一块时才传 `mark`，多数截图不需要。
+规则：一次请求一张图，图上只有请求与响应，不写说明文字，不做任何标注。
 
 1. 用 `http_shot.py render` 生成 HTML。
 2. 用浏览器插件打开 `file://...html`。
-3. 整页截图保存 PNG；传了 `mark` 才有红框，不需要额外标注。
+3. 整页截图保存 PNG。
 4. 上传或嵌入时每张图单独引用。
 
 ## 截图规格
@@ -63,7 +63,6 @@ curl -s -m 30 -X POST 'http://127.0.0.1:18080/cameras/previewURLs' \
 | `elapsedMs` | 耗时毫秒 |
 | `responseHeaders` | 响应头对象 |
 | `responseBody` | 响应体字符串，JSON 会格式化 |
-| `mark` | 可选，红框目标：`request`、`response`、`status`；不传不画框 |
 | `theme` | `dark` 或 `light`，默认 `dark` |
 | `out` | HTML 输出路径，必填 |
 

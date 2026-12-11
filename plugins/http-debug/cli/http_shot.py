@@ -25,7 +25,6 @@
   elapsedMs         耗时毫秒，可选
   responseHeaders   响应头对象，可选
   responseBody      响应体字符串，可选
-  mark              红框目标：request / response / status，可选
   theme             dark 或 light，默认 dark
   out               HTML 输出路径，必填
 """
@@ -119,7 +118,6 @@ CSS = '''
   .s { color: var(--str); }
   .n { color: var(--num); }
   .l { color: var(--lit); }
-  .mark { outline: 2px solid var(--err); outline-offset: -2px; }
   .section { margin-bottom: 14px; }
 '''
 
@@ -136,7 +134,6 @@ SCHEMA = {
         'elapsedMs': {'type': 'number', 'description': '耗时毫秒'},
         'responseHeaders': {'type': 'object', 'description': '响应头'},
         'responseBody': {'type': 'string', 'description': '响应体'},
-        'mark': {'type': 'string', 'enum': ['request', 'response', 'status'], 'description': '红框目标'},
         'theme': {'type': 'string', 'enum': ['dark', 'light'], 'description': '默认 dark'},
         'out': {'type': 'string', 'description': 'HTML 输出路径'},
     },
@@ -217,10 +214,6 @@ def status_class(status) -> str:
     return 'ok'
 
 
-def mark_class(kind, target) -> str:
-    return ' mark' if kind == target else ''
-
-
 def render(spec) -> str:
     method = (spec.get('method') or 'GET').upper()
     url = spec['url']
@@ -233,7 +226,7 @@ def render(spec) -> str:
     status_html = ''
     if status is not None:
         suffix = f' {esc(spec.get("statusText"))}' if spec.get('statusText') else ''
-        status_html = f'<span class="status {status_class(status)}{mark_class(spec.get("mark"), "status")}">{esc(status)}{suffix}</span>'
+        status_html = f'<span class="status {status_class(status)}">{esc(status)}{suffix}</span>'
 
     elapsed = f'<span>{esc(spec.get("elapsedMs"))} ms</span>' if spec.get('elapsedMs') is not None else ''
     received = spec.get('responseBody')
@@ -246,7 +239,7 @@ def render(spec) -> str:
 
     request_panel = ''
     if request_table or request_body:
-        request_panel = f'''<div class="section{mark_class(spec.get("mark"), "request")}">
+        request_panel = f'''<div class="section">
   <div class="subtabs"><span class="active">请求</span><span>Headers</span><span>Body</span></div>
   <div class="panel">{request_table}<pre>{request_body}</pre></div>
 </div>'''
@@ -255,7 +248,7 @@ def render(spec) -> str:
         response_panel = f'''<div class="section">
   <div class="meta-row"><span>Response</span>{status_html}{elapsed}{size}</div>
   <div class="subtabs"><span class="active">Body</span><span>Headers</span></div>
-  <div class="panel{mark_class(spec.get("mark"), "response")}"><pre>{response_body}</pre>{response_table}</div>
+  <div class="panel"><pre>{response_body}</pre>{response_table}</div>
 </div>'''
 
     return f'''<!DOCTYPE html>

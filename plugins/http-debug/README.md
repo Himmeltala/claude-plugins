@@ -28,7 +28,7 @@ claude plugin install http-debug@himmeltala-claude-plugins
 ```bash
 python3 cli/http_shot.py list
 python3 cli/http_shot.py schema render
-python3 cli/http_shot.py render --json '{"url":"http://127.0.0.1:18080/cameras/previewURLs","method":"POST","requestBody":"{\"cameraIndexCode\":\"...\"}","status":200,"statusText":"OK","elapsedMs":83,"responseBody":"{\"code\":\"0\"}","mark":"response","out":"/tmp/api.html"}'
+python3 cli/http_shot.py render --json '{"url":"http://127.0.0.1:18080/cameras/previewURLs","method":"POST","requestBody":"{\"cameraIndexCode\":\"...\"}","status":200,"statusText":"OK","elapsedMs":83,"responseBody":"{\"code\":\"0\"}","out":"/tmp/api.html"}'
 ```
 
 参数来源优先级：`--args-file` > `--json` > stdin。成功输出 `{"ok": true, "out": "...html"}`；`--pretty` 格式化输出。退出码 0 成功、2 参数错误、1 生成失败，错误写 stderr。
@@ -38,6 +38,6 @@ python3 cli/http_shot.py render --json '{"url":"http://127.0.0.1:18080/cameras/p
 - `status` 决定状态码颜色：2xx 绿、3xx 黄、4xx/5xx 红；不传 `status` 时不显示状态块。
 - Postman 风格布局：顶部页签、方法徽章与 URL 栏、请求与响应分区、Headers 表格。
 - `requestBody`、`responseBody` 是 JSON 时自动缩进并高亮（键、字符串、数字、字面量），其余原样输出；HTML 特殊字符转义。
-- `mark` 可选，只接受 `request`、`response`、`status`；默认不画红框，需要强调时才传。
+- 不做图上标注，没有画框、编号与文字，强调内容写在评论或文档正文。
 - `theme` 支持 `dark`、`light`，默认 `dark`。
 - 生成器只产出 HTML，不负责截图，也不访问网络。

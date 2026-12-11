@@ -27,10 +27,10 @@ class RenderTest(unittest.TestCase):
         self.assertIn('class="method post"', page)
         self.assertIn('>POST<', page)
 
-    def test_mark_red_box(self):
+    def test_no_annotation(self):
         page = http_shot.render({'url': 'http://x/a', 'responseBody': '{}',
-                                'mark': 'response', 'out': '/tmp/a.html'})
-        self.assertIn('class="panel mark"', page)
+                                'out': '/tmp/a.html'})
+        self.assertNotIn('mark', page)
 
     def test_json_highlight(self):
         page = http_shot.render({'url': 'http://x/a', 'responseBody': '{"a":1,"b":true}',
