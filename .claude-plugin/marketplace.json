@@ -56,19 +56,20 @@
     },
     {
       "name": "architecture-reviewing",
-      "description": "代码架构规范：以降低认知负荷与变更成本为目标，管模块与组件边界、单向数据流、状态归属、组合与抽象时机、质量约束前置；前端部分按框架无关的通用判据写。",
+      "description": "写代码的工程标准：以高扩展、高维护、高性能为目标，约束设计思维、分层与依赖、抽象与实现分离、设计模式选择、状态与资源生命周期、并发、性能工程、测试与重构。",
       "author": {
         "name": "Himmeltala"
       },
       "category": "conventions",
       "keywords": [
         "architecture",
-        "frontend",
-        "boundaries",
-        "data-flow",
-        "state-management",
+        "design-patterns",
+        "layering",
+        "extensibility",
+        "maintainability",
+        "performance",
         "refactoring",
-        "maintainability"
+        "code-quality"
       ],
       "source": "./plugins/architecture-reviewing"
     },

@@ -1,15 +1,19 @@
 # architecture-reviewing
 
-团队代码架构规范插件：管复杂度，让代码随需求可预测地演进。
+写代码的工程标准插件：以高扩展、高维护、高性能为目标，约束 AI 写代码时的设计思维、分层、模式选择、状态与资源管理、性能与测试。
 
-不绑定具体框架或设计模式。核心四条：清晰边界、单向数据流、组合优于配置、质量约束前置。
+不绑定具体框架、语言或设计模式。优先正确与清晰，再求扩展与维护，最后用测量驱动性能。
 
 ## 组件
 
 | 组件 | 类型 | 作用 |
 |---|---|---|
-| `software-architecture` | 技能 | 通用层：四支柱、判断顺序、症状分诊、评审五问；前端细节转交下一个技能 |
-| `frontend-architecture` | 技能 | 前端层：状态归属、单向数据流、组件组合、目录与依赖方向、默认阈值、质量门禁 |
+| `software-architecture` | 技能 | 写前设计、分层与依赖、模块设计、模式选择、扩展性、可维护性、性能、并发与生命周期、测试、硬规则、评审问题 |
+| `design-patterns` | 参考 | 按问题选模式，选择表、原则、常见误用 |
+| `extensibility` | 参考 | 抽象与实现分离、扩展点、契约、注册与版本兼容 |
+| `maintainability` | 参考 | 内聚耦合、命名、错误边界、依赖、死代码清理 |
+| `performance` | 参考 | 测量、复杂度、IO、缓存、并发、内存、回归 |
+| `refactoring` | 参考 | 盘点、计划、小步迁移、行为保持与验收 |
 
 无钩子、无子代理、无 MCP 服务器。
 
@@ -25,11 +29,10 @@ claude plugin install architecture-reviewing@himmeltala-claude-plugins
 
 技能自动触发，也可以显式调用：
 
-- 说“这个模块该怎么分层”“依赖方向怎么定”“要不要抽象”：走 `software-architecture` 的总判据
-- 说“组件太大了怎么拆”“状态放哪合适”“前端目录怎么分”“请求层怎么收”：走 `frontend-architecture`
-- `/architecture-reviewing:software-architecture`：显式过一遍通用判据
-- `/architecture-reviewing:frontend-architecture`：显式过一遍前端判据
+- 写新功能、设计模块、定接口：走 `software-architecture`
+- 代码评审、重构、性能优化、扩展性评估：走 `software-architecture`
+- `/architecture-reviewing:software-architecture`：显式过一遍工程标准
 
 ## 扩展
 
-后端等出现真实需求时，在同一插件下增加 `skills/backend-architecture/`，复用通用层判据，不提前预留空目录。
+出现真实需求时在同一插件下增加独立技能，复用通用判据，不提前预留空目录。

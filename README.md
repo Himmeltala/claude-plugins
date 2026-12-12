@@ -9,7 +9,7 @@ Claude Code 插件市场。九个插件，分三类：写作与分析规范、�
 | [`commit-guarding`](plugins/commit-guarding/README.md) | 版本控制约束：提交信息单行并带 feat、fix、docs 等类型前缀；提交或推送前先拉最新、解决冲突 |
 | [`comment-conventions`](plugins/comment-conventions/README.md) | 注释规范：默认不写、写则一行、只讲本段代码、禁装饰；编辑文件时整文件顺手清干净；附带文件头批量补齐脚本 |
 | [`writing-conventions`](plugins/writing-conventions/README.md) | 中文写作：用词、标点符号、语序符合中文；禁符号代字与翻译腔，中英混排加空格 |
-| [`architecture-reviewing`](plugins/architecture-reviewing/README.md) | 代码架构：边界、单向数据流、状态归属、组合与抽象时机、质量约束前置；前端部分框架无关 |
+| [`architecture-reviewing`](plugins/architecture-reviewing/README.md) | 写代码工程标准：分层与依赖、抽象与实现、设计模式、扩展性、可维护性、性能、并发与重构 |
 | [`session-renamer`](plugins/session-renamer/README.md) | 会话标题：在后台按对话内容重新概括并经钩子回填；用户 `/rename` 过的会话自动停手 |
 | [`office`](plugins/office/README.md) | Word、Excel 与 PDF 命令行工具：结构检查、整篇生成、Markdown 转 docx、占位符与表格填充、模板写行与局部写入、PDF 按页转 Markdown |
 | [`database`](plugins/database/README.md) | MySQL 与虚谷数据库命令行工具：查询、建表、改表、表字段与 schema 查看；连接走参数、配置文件或环境变量；查询结果默认按列脱敏 |
