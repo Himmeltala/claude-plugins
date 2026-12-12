@@ -48,11 +48,18 @@ for (const plugin of plugins) {
     : []
   check(skills.length > 0 || existsSync(join(dir, 'hooks')),
     `${plugin} 有技能或钩子（技能 ${skills.length} 个）`)
+  for (const skill of skills) {
+    const file = join(skillsDir, skill, 'SKILL.md')
+    const source = existsSync(file) ? readFileSync(file, 'utf8') : ''
+    const name = source.match(/^name:\s*(.+)$/m)?.[1]?.trim()
+    check(name === skill, `${plugin}/${skill} 技能名与目录一致`)
+    check(skill !== plugin, `${plugin}/${skill} 技能名不与插件重名`)
+  }
 }
 
 // 提交闸门：临时建一对仓库，造出「本地落后远端」，落后时提交与推送都要拦下，
 // 最新时代提交信息不设限制，普通命令放行。
-const guardDir = join(ROOT, 'plugins', 'commit-guarding', 'hooks', 'scripts')
+const guardDir = join(ROOT, 'plugins', 'commit-guard', 'hooks', 'scripts')
 const sandbox = mkdtempSync(join(tmpdir(), 'check-plugins-'))
 const origin = join(sandbox, 'origin.git')
 const work = join(sandbox, 'work')

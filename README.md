@@ -6,10 +6,10 @@ Claude Code 插件市场。八个插件，覆盖规范约束、版本控制、�
 
 | 插件 | 管什么 |
 | --- | --- |
-| [`commit-guarding`](plugins/commit-guarding/README.md) | 版本控制约束：提交信息单行并带 feat、fix、docs 等类型前缀；提交或推送前先拉最新、解决冲突 |
-| [`comment-conventions`](plugins/comment-conventions/README.md) | 注释规范：默认不写，行内注释一到两行，函数文档注释多行；只讲本段代码、禁装饰；编辑文件时整文件顺手清干净；附带文件头批量补齐脚本 |
-| [`architecture-reviewing`](plugins/architecture-reviewing/README.md) | 写代码工程标准：分层与依赖、抽象与实现、设计模式、扩展性、可维护性、性能、并发与重构 |
-| [`session-renamer`](plugins/session-renamer/README.md) | 会话标题：在后台按对话内容重新概括并经钩子回填；用户 `/rename` 过的会话自动停手 |
+| [`commit-guard`](plugins/commit-guard/README.md) | 版本控制约束：提交信息单行并带 feat、fix、docs 等类型前缀；提交或推送前先拉最新、解决冲突 |
+| [`comments`](plugins/comments/README.md) | 注释规范：默认不写，行内注释一到两行，函数文档注释多行；只讲本段代码、禁装饰；编辑文件时整文件顺手清干净；附带文件头批量补齐脚本 |
+| [`code-standards`](plugins/code-standards/README.md) | 写代码工程标准：分层与依赖、抽象与实现、设计模式、扩展性、可维护性、性能、并发与重构 |
+| [`session-title`](plugins/session-title/README.md) | 会话标题：在后台按对话内容重新概括并经钩子回填；用户 `/rename` 过的会话自动停手 |
 | [`office`](plugins/office/README.md) | Word、Excel 与 PDF 命令行工具：结构检查、整篇生成、Markdown 转 docx、占位符与表格填充、模板写行与局部写入、PDF 按页转 Markdown |
 | [`database`](plugins/database/README.md) | MySQL 与虚谷数据库命令行工具：查询、建表、改表、表字段与 schema 查看；连接走参数、配置文件或环境变量；查询结果默认按列脱敏 |
 | [`browser`](plugins/browser/README.md) | 无头浏览器 MCP：Chromium 导航、点击、输入、下拉、翻页、等待、截图、滚动、上传与登录态注入 |
@@ -23,10 +23,10 @@ Claude Code 插件市场。八个插件，覆盖规范约束、版本控制、�
 
 ```bash
 claude plugin marketplace add Himmeltala/claude-plugins
-claude plugin install commit-guarding@himmeltala-claude-plugins
-claude plugin install comment-conventions@himmeltala-claude-plugins
-claude plugin install architecture-reviewing@himmeltala-claude-plugins
-claude plugin install session-renamer@himmeltala-claude-plugins
+claude plugin install commit-guard@himmeltala-claude-plugins
+claude plugin install comments@himmeltala-claude-plugins
+claude plugin install code-standards@himmeltala-claude-plugins
+claude plugin install session-title@himmeltala-claude-plugins
 claude plugin install office@himmeltala-claude-plugins
 claude plugin install database@himmeltala-claude-plugins
 claude plugin install browser@himmeltala-claude-plugins
@@ -36,7 +36,7 @@ claude plugin install remote-access@himmeltala-claude-plugins
 只想在部分项目里启用时，在该项目目录下加 `-s project` 装到项目级：
 
 ```bash
-claude plugin install commit-guarding@himmeltala-claude-plugins -s project
+claude plugin install commit-guard@himmeltala-claude-plugins -s project
 ```
 
 更新时先更新市场源，再更新插件，之后重启会话：

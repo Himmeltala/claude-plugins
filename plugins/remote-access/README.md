@@ -6,7 +6,7 @@ Linux 与 Windows 远程连接 MCP。固定提供 SSH 命令、SCP/SMB 文件传
 
 | 组件 | 类型 | 作用 |
 |---|---|---|
-| `remote-access` | 技能 | 主机配置、命令执行、文件传输与端口探测的选用规则 |
+| `remote-operations` | 技能 | 主机配置、命令执行、文件传输与端口探测的选用规则 |
 | `remote` | MCP | SSH、SCP、SMB、端口探测、后台任务与隧道 |
 | `cli/command_shot.py` | 命令 | 把真实执行结果生成终端面板 HTML，供浏览器截图 |
 | `cli/command_shot_template.html` | 模板 | 截图页样式，可直接改 |
@@ -109,7 +109,7 @@ claude plugin install remote-access@himmeltala-claude-plugins
 - 命令默认 30 秒超时，最大 600 秒；文件传输默认 300 秒，最大 3600 秒；输出截断到 64KB。
 - SCP 只在 SSH 连接失败（退出码 255）时回退 SMB，认证、权限、路径错误原样返回。
 - 删除、关机、重启等危险命令由 skill 要求先确认。
-- Windows 未开 OpenSSH 时，命令工具直接报错；按 `skills/remote-access/references/windows-openssh.md` 启用。
+- Windows 未开 OpenSSH 时，命令工具直接报错；按 `skills/remote-operations/references/windows-openssh.md` 启用。
 
 ## 返回约定
 
@@ -126,7 +126,7 @@ claude plugin install remote-access@himmeltala-claude-plugins
 python3 cli/command_shot.py render --json '{"command":"df -h","stdout":"Filesystem Size Used Avail Use% Mounted on\n/dev/sda1 40G 12G 26G 32% /\n","out":"/tmp/df.html"}'
 ```
 
-一条命令一张图，只放 `remote_exec` 的真实 `command`、`stdout`、`stderr`；默认提示符 `root@linux:~#`，不遮内容，不加窗口标题栏与说明文字。规格与流程见 `skills/remote-access/references/command-screenshot.md`。
+一条命令一张图，只放 `remote_exec` 的真实 `command`、`stdout`、`stderr`；默认提示符 `root@linux:~#`，不遮内容，不加窗口标题栏与说明文字。规格与流程见 `skills/remote-operations/references/command-screenshot.md`。
 
 ## 日志
 
