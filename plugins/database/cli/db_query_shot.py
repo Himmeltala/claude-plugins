@@ -15,7 +15,7 @@
   python3 db_query_shot.py schema render
 
 参数:
-  tab      顶部标签，如 "tb_ammo_history @scwlw20261201 (11.1.101.80:7012)"
+  tab      顶部标签，如 "demo_table @demo_db (127.0.0.1:3306)"
   columns  字段名数组
   rows     行数组
   mark     需要红框的行下标，可选；截图时用 selector #mark

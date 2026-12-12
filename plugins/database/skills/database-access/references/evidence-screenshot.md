@@ -23,16 +23,16 @@
 `<插件根>/cli/db_query_shot.py`，参数用 `--json '<JSON>'` 或 `--args-file <文件>`，成功返回 `{"ok": true, "out": "...html"}`：
 
 ```bash
-python3 -I <插件根>/cli/db_query_shot.py render --json '{"tab":"tb_ammo_history @scwlw20261201 (11.1.101.80:7012)","columns":["direction","stockState","allocationId","COUNT(*)"],"rows":[[1,1,1201,20]],"mark":0,"out":"/tmp/query.html"}'
+python3 -I <插件根>/cli/db_query_shot.py render --json '{"tab":"demo_table @demo_db (127.0.0.1:3306)","columns":["category","status","ref_id","COUNT(*)"],"rows":[[1,1,1001,20]],"mark":0,"out":"/tmp/query.html"}'
 ```
 
 spec 示例：
 
 ```json
 {
-  "tab": "tb_ammo_history @scwlw20261201 (11.1.101.80:7012)",
-  "columns": ["direction", "stockState", "allocationId", "COUNT(*)"],
-  "rows": [[1, 1, 1201, 20]],
+  "tab": "demo_table @demo_db (127.0.0.1:3306)",
+  "columns": ["category", "status", "ref_id", "COUNT(*)"],
+  "rows": [[1, 1, 1001, 20]],
   "mark": 0,
   "out": "/tmp/query.html"
 }

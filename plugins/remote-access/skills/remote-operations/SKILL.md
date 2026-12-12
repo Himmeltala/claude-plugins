@@ -16,12 +16,12 @@ description: 连接 Linux 与 Windows 远程主机：SSH 执行命令、SCP 传�
 ```json
 {
   "hosts": {
-    "win185": {
+    "win01": {
       "os": "windows",
-      "host": "11.1.1.185",
+      "host": "10.0.0.12",
       "port": 22,
       "user": "administrator",
-      "password": "${ENV:WIN185_PASSWORD}",
+      "password": "${ENV:WIN01_PASSWORD}",
       "shell": "cmd",
       "smb_share": "C$",
       "transport": "auto",
@@ -57,8 +57,8 @@ description: 连接 Linux 与 Windows 远程主机：SSH 执行命令、SCP 传�
 
 ```json
 {"alias": "linux01", "command": "systemctl status nginx --no-pager"}
-{"alias": "win185", "command": "dir C:\\app"}
-{"alias": "win185", "command": "Get-Service | Where-Object Status -eq 'Running'", "shell": "powershell"}
+{"alias": "win01", "command": "dir C:\\app"}
+{"alias": "win01", "command": "Get-Service | Where-Object Status -eq 'Running'", "shell": "powershell"}
 ```
 
 - 默认超时 30 秒，最大 600 秒。
@@ -73,9 +73,9 @@ description: 连接 Linux 与 Windows 远程主机：SSH 执行命令、SCP 传�
 超过几十秒的命令（下载、安装、构建）不要用 `remote_exec` 硬等，超时后远端子进程可能残留。
 
 ```json
-{"alias": "win185", "command": "ollama pull qwen3-coder:30b", "log": "D:\\logs\\pull.log"}
-{"alias": "win185", "path": "D:\\logs\\pull.log", "lines": 20, "strip_ansi": true}
-{"alias": "win185", "pid": 12345, "timeout": 120, "log": "D:\\logs\\pull.log"}
+{"alias": "win01", "command": "ollama pull qwen3-coder:30b", "log": "D:\\logs\\pull.log"}
+{"alias": "win01", "path": "D:\\logs\\pull.log", "lines": 20, "strip_ansi": true}
+{"alias": "win01", "pid": 12345, "timeout": 120, "log": "D:\\logs\\pull.log"}
 ```
 
 返回 `pid`、`logPath`（Windows 另有 `errPath`）。之后用 `remote_tail` 看日志、`remote_wait` 等退出、`remote_kill` 结束进程。
@@ -88,8 +88,8 @@ description: 连接 Linux 与 Windows 远程主机：SSH 执行命令、SCP 传�
 
 ```json
 {"alias": "linux01", "action": "status", "name": "nginx"}
-{"alias": "win185", "action": "restart", "name": "Spooler"}
-{"alias": "win185", "action": "create", "name": "MyJob", "command": "D:\\app\\run.bat", "trigger": "startup"}
+{"alias": "win01", "action": "restart", "name": "Spooler"}
+{"alias": "win01", "action": "create", "name": "MyJob", "command": "D:\\app\\run.bat", "trigger": "startup"}
 ```
 
 - `remote_service` 动作：`list`、`status`、`start`、`stop`、`restart`；Linux 走 systemctl，Windows 走 Get-Service。`wait_port` 等端口打开，配 `wait_timeout`（默认 30 秒，最大 570）。
@@ -99,8 +99,8 @@ description: 连接 Linux 与 Windows 远程主机：SSH 执行命令、SCP 传�
 
 ```json
 {"alias": "linux01", "local": "/tmp/app.jar", "remote": "/opt/app/app.jar"}
-{"alias": "win185", "local": "/tmp/a.txt", "remote": "C:\\Users\\Administrator\\Desktop\\a.txt"}
-{"alias": "win185", "remote": "C:\\logs\\app.log", "local": "/tmp/app.log"}
+{"alias": "win01", "local": "/tmp/a.txt", "remote": "C:\\Users\\Administrator\\Desktop\\a.txt"}
+{"alias": "win01", "remote": "C:\\logs\\app.log", "local": "/tmp/app.log"}
 ```
 
 - 上传默认不覆盖远端同名文件，下载默认不覆盖本地；需要覆盖传 `overwrite: true`。上传默认自动建缺失父目录，不想建传 `create_dirs: false`。
@@ -114,8 +114,8 @@ description: 连接 Linux 与 Windows 远程主机：SSH 执行命令、SCP 传�
 `remote_probe` 看到 3389 开放后给用户连接命令，MCP 不操作图形桌面：
 
 ```text
-Windows：mstsc /v:11.1.1.185
-Linux：xfreerdp /v:11.1.1.185 /u:administrator /p:<密码> /f
+Windows：mstsc /v:10.0.0.12
+Linux：xfreerdp /v:10.0.0.12 /u:administrator /p:<密码> /f
 ```
 
 ## Windows 没有 SSH

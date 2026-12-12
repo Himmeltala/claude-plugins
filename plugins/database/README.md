@@ -52,7 +52,7 @@ python3 cli/db.py query --raw --json '{"connection":"dev","sql":"SELECT phone FR
 `cli/db_query_shot.py` 只生成 HTML，不访问数据库，也不负责截图：
 
 ```bash
-python3 cli/db_query_shot.py render --json '{"tab":"tb_ammo_history @scwlw20261201 (11.1.101.80:7012)","columns":["direction","stockState"],"rows":[[1,1]],"mark":0,"out":"/tmp/query.html"}'
+python3 cli/db_query_shot.py render --json '{"tab":"demo_table @demo_db (127.0.0.1:3306)","columns":["category","status"],"rows":[[1,1]],"mark":0,"out":"/tmp/query.html"}'
 ```
 
 一条查询一张图，干净网格，图内不写标题与说明；关键行用 `mark` 指向行号，截 `id="mark"` 元素画红框。完整规则与字段说明见 `skills/database-access/references/evidence-screenshot.md`。

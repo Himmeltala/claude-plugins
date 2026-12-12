@@ -45,12 +45,12 @@ claude plugin install remote-access@himmeltala-claude-plugins
       "user": "root",
       "password": "${ENV:LINUX01_PASSWORD}"
     },
-    "win185": {
+    "win01": {
       "os": "windows",
-      "host": "11.1.1.185",
+      "host": "10.0.0.12",
       "port": 22,
       "user": "administrator",
-      "password": "${ENV:WIN185_PASSWORD}",
+      "password": "${ENV:WIN01_PASSWORD}",
       "shell": "cmd",
       "smb_share": "C$",
       "transport": "auto"
@@ -93,10 +93,10 @@ claude plugin install remote-access@himmeltala-claude-plugins
 
 ```json
 {"alias": "linux01", "command": "df -h"}
-{"alias": "win185", "command": "Get-Service", "shell": "powershell"}
-{"alias": "win185", "local": "/tmp/a.txt", "remote": "C:\\Users\\Administrator\\a.txt"}
-{"alias": "win185", "local": "/tmp/app.jar", "remote": "D:\\apps\\app.jar", "overwrite": true}
-{"alias": "win185", "remote": "C:\\logs\\app.log", "local": "/tmp/app.log"}
+{"alias": "win01", "command": "Get-Service", "shell": "powershell"}
+{"alias": "win01", "local": "/tmp/a.txt", "remote": "C:\\Users\\Administrator\\a.txt"}
+{"alias": "win01", "local": "/tmp/app.jar", "remote": "D:\\apps\\app.jar", "overwrite": true}
+{"alias": "win01", "remote": "C:\\logs\\app.log", "local": "/tmp/app.log"}
 ```
 
 `shell: "powershell"` 会自动加 `$ProgressPreference='SilentlyContinue'`，避免非交互 SSH 下 `Write-Progress` 报控制台错误。
