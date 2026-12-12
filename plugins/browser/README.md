@@ -1,6 +1,6 @@
 # browser
 
-通用无头浏览器插件：Chromium MCP 与操作配方，不绑定具体系统或前端框架。
+通用浏览器插件：Chromium MCP（可选有头/无头）与站点 CLI/技能，不绑定具体系统或前端框架。
 
 ## 组件
 
@@ -11,7 +11,7 @@
 
 ## 安装
 
-依赖 Node.js（MCP 服务用内置 `fetch`，建议 18 及以上）与 Chromium；OCR 另需 tesseract 与中文语言包。
+依赖 Node.js 22 及以上（MCP 与站点 CLI 使用内置 WebSocket/fetch）与 Chromium；OCR 另需 tesseract 与中文语言包。
 
 ```bash
 command -v node chromium
@@ -24,7 +24,36 @@ claude plugin install browser@himmeltala-claude-plugins
 
 浏览器默认 `/usr/bin/chromium`，可用 `CHROMIUM_BIN`、`BROWSER_PROFILE`、`BROWSER_PORT` 覆盖。`BROWSER_PORT`（默认 9444）是起始端口，被占用时自动顺延；profile 按端口隔离为 `<BROWSER_PROFILE>-<端口>`，多会话可并行。
 
-`browser_launch` 支持 `headless`：默认 `true`；传 `false` 启动有头 Chromium，需要 `DISPLAY` 或 `WAYLAND_DISPLAY`，未设置时若存在 `/tmp/.X11-unix/X0` 自动使用 `:0`。有头/无头是进程级参数，同一进程内不能混用；切换模式先 `browser_close({all:true})` 再重新 launch。
+`browser_launch` 支持 `headless`：默认 `true`；传 `false` 启动有头 Chromium，需要 `DISPLAY` 或 `WAYLAND_DISPLAY`，未设置时若存在 `/tmp/.X11-unix/X0` 自动使用 `:0`。有头/无头是进程级参数，同一进程内不能混用；切换模式先 `browser_close({all:true})` 再重新 launch。排查启动失败可设 `BROWSER_DEBUG=1`，把 Chromium stderr 打到 MCP 进程。
+
+## MCP 内部结构
+
+```
+mcp/
+  browser-server.mjs        入口：装配 manager、工具注册表与协议
+  protocol.mjs              JSON-RPC 协议与参数校验
+  core/
+    config.mjs              环境变量、端口探测、实例号解析
+    manager.mjs             进程、CDP 连接、实例/iframe/下载状态
+    page-expr.mjs           注入页面的公共表达式片段
+  lib/
+    marks.mjs               截图标注的纯计算
+    ocr.mjs                 tesseract 调用
+  tools/
+    index.mjs               能力模块装配与按实例分发
+    navigation.mjs          导航、等待、按键、滚动
+    tabs.mjs                页签切换与新建
+    frames.mjs              iframe 列表与切换
+    interaction.mjs         点击、输入、下拉、悬停、上传
+    read.mjs                文本、JS、元素列表、控制台
+    storage.mjs             cookie 与登录态
+    media.mjs               截图、PDF、OCR
+    runtime.mjs             下载与弹窗
+    lifecycle.mjs           启动、关闭、环境信息
+    definitions/            各工具的协议 schema
+```
+
+依赖方向：`tools → core`，工具只通过 manager 方法与实例状态交互，不直接持有进程或 WebSocket。
 
 ## 实例与并发
 
@@ -99,6 +128,16 @@ claude plugin install browser@himmeltala-claude-plugins
 - 表单登录后用 `browser_save_storage` 保存 Cookie、localStorage、sessionStorage；下次 `browser_load_storage` 或 `browser_launch({ storage })` 恢复。
 - `browser_close({ instanceId, saveStorage })` 可在关闭前保存。
 - 存储操作只作用于所传实例；只给 token 常缺角色与菜单，键值以前端实际存储为准。
+
+### 站点 CLI 与技能
+
+通用操作留在 MCP；单个站点有专属数据结构和风控时，用站点描述符 + 技能说明，避免把站点细节堆进 MCP。站点通过 `cli/sites/index.mjs` 注册；新增站点只加适配器文件与一条注册项，`cli/site.mjs` 与驱动不用改。
+
+| 站点 | CLI | 技能 |
+|---|---|---|
+| 淘宝/天猫 | `cli/site.mjs taobao`：`status`、`search`、`item`；读页面内嵌 SKU 与 `skuId` 准价 | `skills/taobao-shopping` |
+
+CLI 连接正在运行的 MCP 浏览器调试端口（默认 `BROWSER_PORT` 或 9444），不自己启动浏览器。需要 Node 22+ 的内置 WebSocket。人机验证由用户在可见窗口完成，CLI 遇到验证以退出码 3 停止。
 
 ### 其他约定
 
