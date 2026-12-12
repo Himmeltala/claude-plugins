@@ -24,6 +24,8 @@ claude plugin install browser@himmeltala-claude-plugins
 
 浏览器默认 `/usr/bin/chromium`，可用 `CHROMIUM_BIN`、`BROWSER_PROFILE`、`BROWSER_PORT` 覆盖。`BROWSER_PORT`（默认 9444）是起始端口，被占用时自动顺延；profile 按端口隔离为 `<BROWSER_PROFILE>-<端口>`，多会话可并行。
 
+`browser_launch` 支持 `headless`：默认 `true`；传 `false` 启动有头 Chromium，需要 `DISPLAY` 或 `WAYLAND_DISPLAY`，未设置时若存在 `/tmp/.X11-unix/X0` 自动使用 `:0`。有头/无头是进程级参数，同一进程内不能混用；切换模式先 `browser_close({all:true})` 再重新 launch。
+
 ## 实例与并发
 
 一个 MCP 服务共用一个 Chromium 进程。`browser_launch` 新建隔离实例并返回 `instanceId`，不同实例的 cookie、localStorage、sessionStorage 互不可见，适合同一会话内多账号并行测试；不同实例并行执行，同一实例内串行。

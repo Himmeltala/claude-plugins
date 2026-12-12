@@ -54,6 +54,7 @@ function resolveInstanceId(ids, requested) {
 let proc = null
 let ws = null
 let debugPort = null
+let procHeadless = null
 let processStarting = null
 let instanceSeq = 0
 let generation = 0
@@ -388,19 +389,32 @@ function assertChromium() {
   }
 }
 
-async function spawnChrome(port, width, height) {
+// 有头模式必须有可用的显示服务；WSLg 等环境通常已有 :0 的 X socket 但 DISPLAY 未导出。
+function resolveDisplayEnv() {
+  const env = { ...process.env }
+  if (env.DISPLAY || env.WAYLAND_DISPLAY) return env
+  if (fs.existsSync('/tmp/.X11-unix/X0')) return { ...env, DISPLAY: ':0' }
+  return null
+}
+
+async function spawnChrome(port, width, height, headless) {
   // profile 按端口隔离，避免删掉其他会话正在使用的目录，也避免 Chromium 单实例锁转到旧进程后退出。
   const profile = `${PROFILE}-${port}`
   debugProfile = profile
   await fsp.rm(profile, { recursive: true, force: true })
+  const modeArgs = headless
+    ? ['--headless=new', '--hide-scrollbars']
+    : []
+  const env = headless ? process.env : resolveDisplayEnv()
+  if (!headless && !env) throw new Error('有头模式需要 DISPLAY 或 WAYLAND_DISPLAY；未找到可用显示，请先设置 DISPLAY')
   proc = spawn(CHROMIUM, [
-    '--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage',
-    '--hide-scrollbars', '--force-device-scale-factor=1',
+    ...modeArgs, '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage',
+    '--force-device-scale-factor=1',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     '--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion',
     `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
     `--window-size=${width},${height}`, 'about:blank',
-  ], { stdio: ['ignore', 'ignore', 'ignore'] })
+  ], { stdio: ['ignore', 'ignore', 'ignore'], env })
   const child = proc
   // 进程自己退出（崩溃、被外部杀掉）时，实例全部作废，下一次 launch 能重新起进程。
   child.once('exit', () => {
@@ -430,7 +444,13 @@ function processAlive() {
 // 进程级互斥：两个代理同时首次 launch 也只起一个 Chromium。
 async function ensureProcess(args = {}) {
   if (processStarting) return processStarting
-  if (processAlive()) return { port: debugPort }
+  if (processAlive()) {
+    // 有头/无头是进程级启动参数，同一进程内不能混用。
+    if (args.headless !== undefined && !!args.headless !== procHeadless) {
+      throw new Error(`浏览器进程当前为${procHeadless ? '无头' : '有头'}模式；切换模式需先 browser_close({all:true}) 再重新 launch`)
+    }
+    return { port: debugPort, headless: procHeadless }
+  }
   if (proc) await closeProcess()
   if (processStarting) return processStarting
   processStarting = startProcess(args).finally(() => { processStarting = null })
@@ -439,6 +459,7 @@ async function ensureProcess(args = {}) {
 
 async function startProcess(args = {}) {
   assertChromium()
+  const headless = args.headless !== false
   const width = args.width || 1440
   const height = args.height || 900
   // 显式传 port 时只用该端口，且必须空闲，避免连到别人正在跑的 Chromium；否则找两个候选，失败再换下一个。
@@ -452,10 +473,11 @@ async function startProcess(args = {}) {
   let lastErr = null
   for (const port of ports) {
     try {
-      const ver = await spawnChrome(port, width, height)
+      const ver = await spawnChrome(port, width, height, headless)
       await connectWs(ver.webSocketDebuggerUrl)
       debugPort = port
-      return { port }
+      procHeadless = headless
+      return { port, headless }
     } catch (e) {
       lastErr = e
       await closeProcess()
@@ -474,7 +496,10 @@ async function disposeBrowserContext(browserContextId) {
 
 // 每个实例一个隔离浏览器上下文，cookie 与本地存储互不可见。
 async function launchInstance(args = {}) {
-  const { port } = await ensureProcess(args)
+  const { port, headless } = await ensureProcess(args)
+  if (args.headless !== undefined && !!args.headless !== headless) {
+    throw new Error(`浏览器进程当前为${headless ? '无头' : '有头'}模式；切换模式需先 browser_close({all:true}) 再重新 launch`)
+  }
   const gen = generation
   const width = args.width || 1440
   const height = args.height || 900
@@ -523,7 +548,7 @@ async function launchInstance(args = {}) {
     if (args.storage) {
       try { storage = await loadStorage(inst, args.storage) } catch (e) { storage = { ok: false, error: e.message } }
     }
-    return { ok: true, instanceId: inst.id, port, width, height, ...(storage ? { storage } : {}) }
+    return { ok: true, instanceId: inst.id, port, width, height, headless, ...(storage ? { storage } : {}) }
   } catch (e) {
     if (browserContextId) {
       try { await disposeBrowserContext(browserContextId) } catch {}
@@ -541,7 +566,7 @@ async function closeProcess() {
   const child = proc
   try { ws?.close() } catch {}
   try { child?.kill('SIGKILL') } catch {}
-  proc = null; ws = null; debugPort = null
+  proc = null; ws = null; debugPort = null; procHeadless = null
   generation++
   // 等子进程真正退出再返回，否则紧接着用同一端口重启会被误判为已占用。
   if (child && child.exitCode === null && child.signalCode === null) {
@@ -1660,6 +1685,8 @@ function browserInfo() {
     tesseract: TESSERACT,
     tesseractExists: fs.existsSync(TESSERACT),
     port: debugPort,
+    headless: procHeadless,
+    display: process.env.DISPLAY || process.env.WAYLAND_DISPLAY || (fs.existsSync('/tmp/.X11-unix/X0') ? ':0 (auto)' : null),
     profile: debugProfile,
     instances: [...instances.values()].map((i) => ({
       id: i.id,
@@ -1792,6 +1819,7 @@ const registry = [
         width: { type: 'number' },
         height: { type: 'number' },
         port: { type: 'number' },
+        headless: { type: 'boolean', description: '是否无头运行，默认 true；false 需要可用显示（DISPLAY 或 WAYLAND_DISPLAY）。仅首次启动进程时生效，切换模式需先 browser_close({all:true})' },
         storage: { type: 'string', description: '启动后载入的登录态文件路径' },
       },
     },
