@@ -8,6 +8,8 @@ Linux 与 Windows 远程连接 MCP。固定提供 SSH 命令、SCP/SMB 文件传
 |---|---|---|
 | `remote-access` | 技能 | 主机配置、命令执行、文件传输与端口探测的选用规则 |
 | `remote` | MCP | SSH、SCP、SMB、端口探测、后台任务与隧道 |
+| `cli/command_shot.py` | 命令 | 把真实执行结果生成终端面板 HTML，供浏览器截图 |
+| `cli/command_shot_template.html` | 模板 | 截图页样式，可直接改 |
 
 ## 安装
 
@@ -115,6 +117,16 @@ claude plugin install remote-access@himmeltala-claude-plugins
 - 失败以 `isError: true` 的工具结果返回，错误信息在 `content`；参数不合法按协议错误返回，服务不中断。
 - `remote_upload`、`remote_download`：SCP 失败后 SMB 回退成功时，结果带 `scpError` 保留原始错误。
 - `remote_probe`、`remote_hosts`：只返回探测与清单数据，不执行变更。
+
+## 命令截图
+
+`cli/command_shot.py` 只渲染 HTML，不连接主机，也不执行命令；截图由 `browser` 插件打开 `file://` 完成。
+
+```bash
+python3 cli/command_shot.py render --json '{"command":"df -h","stdout":"Filesystem Size Used Avail Use% Mounted on\n/dev/sda1 40G 12G 26G 32% /\n","out":"/tmp/df.html"}'
+```
+
+一条命令一张图，只放 `remote_exec` 的真实 `command`、`stdout`、`stderr`；默认提示符 `root@linux:~#`，不遮内容，不加窗口标题栏与说明文字。规格与流程见 `skills/remote-access/references/command-screenshot.md`。
 
 ## 日志
 

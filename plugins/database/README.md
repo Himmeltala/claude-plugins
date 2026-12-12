@@ -9,6 +9,8 @@ MySQL 与虚谷数据库命令行工具与技能，避免每次临时写连接�
 | `database-access` | 技能 | 连接方式、命令选择、只读边界与方言注意事项 |
 | `cli/db.py` | 命令 | 列出命令、查看参数 schema、执行连接管理与 SQL |
 | `cli/mask.py` | 命令模块 | 查询结果按列脱敏，`--raw` 关闭 |
+| `cli/db_query_shot.py` | 命令 | 把查询结果生成干净网格 HTML，供浏览器截图 |
+| `cli/db_query_shot_template.html` | 模板 | 截图页样式，可直接改 |
 | `tools/DbCli.jar` | JDBC 桥 | 实际建立连接、执行 SQL、归一化结果 |
 
 ## 安装
@@ -44,6 +46,16 @@ python3 cli/db.py query --raw --json '{"connection":"dev","sql":"SELECT phone FR
 ## 命令
 
 `list-connections`、`add-connection`、`remove-connection`、`ping`、`query`、`execute`、`list-tables`、`describe-table`、`list-schemas`
+
+## 查询结果截图
+
+`cli/db_query_shot.py` 只生成 HTML，不访问数据库，也不负责截图：
+
+```bash
+python3 cli/db_query_shot.py render --json '{"tab":"tb_ammo_history @scwlw20261201 (11.1.101.80:7012)","columns":["direction","stockState"],"rows":[[1,1]],"mark":0,"out":"/tmp/query.html"}'
+```
+
+一条查询一张图，干净网格，图内不写标题与说明；关键行用 `mark` 指向行号，截 `id="mark"` 元素画红框。完整规则与字段说明见 `skills/database-access/references/evidence-screenshot.md`。
 
 ## 行为
 

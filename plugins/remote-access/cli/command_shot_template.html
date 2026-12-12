@@ -1,0 +1,58 @@
+<!--
+ * @Author: Himmeltala
+ * @Date: 2026-12-12 19:36:47
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-12 19:36:47
+ * @FilePath: \plugins\remote-access\cli\command_shot_template.html
+ * @Description: 远程命令截图模板，终端面板风格，支持暗色与亮色主题。
+-->
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<style>
+  html {
+    color-scheme: dark;
+    --page-bg: #1e1f22;
+    --term-bg: #1e1f22;
+    --text: #d4d4d8;
+    --prompt: #7ee787;
+    --command: #e6edf3;
+  }
+  html[data-theme="light"] {
+    color-scheme: light;
+    --page-bg: #ffffff;
+    --term-bg: #ffffff;
+    --text: #24292f;
+    --prompt: #116329;
+    --command: #111111;
+  }
+  body { margin: 0; background: var(--page-bg); }
+  .term {
+    margin: 0;
+    padding: 14px 16px;
+    background: var(--term-bg);
+    color: var(--text);
+    font-family: "JetBrains Mono", "Cascadia Mono", Consolas, "Noto Sans Mono CJK SC", monospace;
+    font-size: 13px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .prompt { color: var(--prompt); }
+  .command { color: var(--command); }
+</style>
+<script>
+  (function () {
+    var t = new URLSearchParams(location.search).get("theme");
+    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+  })();
+</script>
+</head>
+<body>
+  <pre class="term"><span class="prompt">root@linux:~#</span> <span class="command">df -h</span>
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sda1        40G   12G   26G  32% /
+</pre>
+</body>
+</html>

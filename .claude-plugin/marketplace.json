@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "himmeltala-claude-plugins",
-  "description": "本地团队插件市场。存放本单位自用约定：版本控制、注释与文件头、中文写作、代码架构、会话标题。仓库托管在 GitHub 上。",
+  "description": "本地团队插件市场。存放本单位自用约定与工具：版本控制、注释与文件头、代码架构、会话标题、办公与数据库、浏览器与远程操作。仓库托管在 GitHub 上。",
   "owner": {
     "name": "Himmeltala"
   },
@@ -24,7 +24,7 @@
     },
     {
       "name": "comment-conventions",
-      "description": "注释规范：默认不写，写则一行；只讲本段代码，禁装饰与调用链；编辑文件时整文件顺手清干净，整目录存量清理先出清单再动手。header-comment 管文件头与类头，所有语言共用 Author、Date、LastEditors、LastEditTime、FilePath、Description 六字段，注释符号随语言变。",
+      "description": "注释规范：默认不写，行内注释一到两行，函数文档注释一律多行 Javadoc；只讲本段代码，禁装饰与调用链；编辑文件时整文件顺手清干净，整目录存量清理先出清单再动手。header-comment 管文件头，除 Java 外的语言共用 Author、Date、LastEditors、LastEditTime、FilePath、Description 六字段，注释符号随语言变。",
       "author": {
         "name": "Himmeltala"
       },
@@ -38,21 +38,6 @@
         "cleanup"
       ],
       "source": "./plugins/comment-conventions"
-    },
-    {
-      "name": "writing-conventions",
-      "description": "中文写作规范：写中文时用词、标点符号、语序符合中文；禁符号代字与翻译腔，中英混排加空格。",
-      "author": {
-        "name": "Himmeltala"
-      },
-      "category": "conventions",
-      "keywords": [
-        "chinese",
-        "writing",
-        "documentation",
-        "style"
-      ],
-      "source": "./plugins/writing-conventions"
     },
     {
       "name": "architecture-reviewing",
@@ -141,7 +126,7 @@
     },
     {
       "name": "remote-access",
-      "description": "Linux 与 Windows 远程连接 MCP：SSH 执行命令、SCP/SMB 文件传输、端口探测与 RDP 提示；密码不回显，Windows 无 SSH 时文件可回退 SMB。",
+      "description": "Linux 与 Windows 远程连接 MCP：SSH 命令、后台长任务与等待、服务与计划任务管理、SCP/SMB 文件传输、端口探测与 RDP 提示；密码不回显，Windows 无 SSH 时文件可回退 SMB。",
       "author": {
         "name": "Himmeltala"
       },
@@ -156,22 +141,6 @@
         "mcp"
       ],
       "source": "./plugins/remote-access"
-    },
-    {
-      "name": "http-debug",
-      "description": "接口调试与证据截图：用 curl 调用 HTTP 接口，把请求、响应、状态码、耗时生成 Postman 风格截图页；目标在远端时借助 remote-access 执行。",
-      "author": {
-        "name": "Himmeltala"
-      },
-      "category": "development",
-      "keywords": [
-        "http",
-        "curl",
-        "api",
-        "debug",
-        "screenshot"
-      ],
-      "source": "./plugins/http-debug"
     }
   ]
 }

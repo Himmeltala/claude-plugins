@@ -131,6 +131,10 @@ Linux：xfreerdp /v:11.1.1.185 /u:administrator /p:<密码> /f
 5. 密码错误不重试轰炸账号；让用户核对或改用密钥。
 6. 工具执行失败以 `isError` 结果返回，错误信息在 `content`；参数不合法按 JSON-RPC 协议错误返回。
 
+## 命令截图（证据）
+
+把执行过的命令与返回做成终端面板截图时，用 `<插件根>/cli/command_shot.py` 生成 HTML，再由浏览器插件截图。一条命令一张图，只放 `remote_exec` 的真实 `command`、`stdout`、`stderr`；默认提示符 `root@linux:~#`，不遮内容，不加窗口标题栏与说明文字。规格与流程见 `references/command-screenshot.md`。
+
 ## 安全
 
 - 不把密码写进仓库、日志、命令参数或回复；`remote_hosts` 与工具结果不回显密码。
