@@ -1,7 +1,7 @@
 {
   "name": "browser",
-  "version": "0.6.6",
-  "description": "无头浏览器 MCP：启动 Chromium，导航、点击与操作校验、悬停、键盘、多态等待、contenteditable 输入、页签管理、查找、截图、原图保存、元素 OCR、PDF、cookie 与登录态复用、iframe、下载、接口等待、弹窗、控制台采集等通用页面测试能力。",
+  "version": "0.6.7",
+  "description": "浏览器 MCP：启动 Chromium（可选有头或无头），导航、点击与操作校验、悬停、键盘、多态等待、contenteditable 输入、页签管理、查找、截图、原图保存、元素 OCR、PDF、cookie 与登录态复用、iframe、下载、接口等待、弹窗、控制台采集等通用页面测试能力。",
   "author": {
     "name": "Himmeltala"
   },
