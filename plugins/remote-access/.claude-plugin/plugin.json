@@ -1,6 +1,6 @@
 {
   "name": "remote-access",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "description": "Linux 与 Windows 远程连接：SSH 命令、后台长任务与等待、服务与计划任务管理、SCP/SMB 文件传输、端口探测与 RDP 提示。",
   "author": {"name": "Himmeltala"},
   "keywords": ["ssh", "scp", "smb", "rdp", "windows", "linux", "mcp"],

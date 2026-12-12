@@ -5,24 +5,30 @@ argument-hint: "[要提交的路径]"
 allowed-tools: [Bash, Read, Grep, Glob]
 ---
 
-# SVN 提交
+# SVN 提交与更新
 
 目录下有 `.svn` 用本技能；有 `.git` 用 `git-commit`。
 
-## 提交信息：一行，带类型
+## 提交信息
 
 `<type>: <描述>`，只有一行。type 必须是：`feat`、`fix`、`docs`、`style`、`refactor`、`chore`、`test`、`ci`、`revert`。
 
 Conventional Commits 的 scope 与 `!` 可以用：`fix(doorRecord): ...`、`feat(api)!: ...`。多个 `-m`、引号跨行、`-F` 文件多行都会被钩子拦下。
 
-## 规则：先更新，冲突清零，再提交
+## 流程：先更新，冲突清零，再提交
 
-1. **提交前** `svn update`。
-2. **冲突清零**：`svn status` 里不能剩 `C`。有冲突就打开文件清干净 `<<<<<<<`、`=======`、`>>>>>>>`，再 `svn resolve --accept=working <文件>`。
-   - `--accept=working` 不会自动清掉冲突标记，resolve 之后必须打开文件确认标记已删干净。
-3. **冲突清零后** `svn commit`。
+1. `svn update`。
+2. `svn status` 确认没有 `C`。有冲突时先打开文件清干净 `<<<<<<<`、`=======`、`>>>>>>>`，再 `svn resolve --accept=working <文件>`，最后重新打开文件确认标记已删净。
+3. 提交：
 
-工作副本落后或还有冲突时，插件的 PreToolUse 钩子会拦下 `svn commit` 并提示。钩子不改工作副本，更新与解冲突由你手工完成。
+   ```bash
+   svn commit -m "<type>: <描述>" <路径>
+   ```
+
+## 钩子行为
+
+- `PreToolUse` 钩子拦 `svn commit`：提交信息不合规、工作副本落后于服务器，或仍有未解决冲突时退出并给出处理步骤。
+- 钩子只拦不改，更新与解冲突手工完成。
 
 ## 冲突取舍
 

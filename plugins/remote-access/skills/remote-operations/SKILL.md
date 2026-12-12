@@ -32,9 +32,12 @@ description: 连接 Linux 与 Windows 远程主机：SSH 执行命令、SCP 传�
 ```
 
 - `password` 可写明文或 `${ENV:VAR}`，优先用环境变量；公钥登录写 `key_path`，可省略密码。
-- `transport` 取 `auto`、`ssh`、`smb`；命令只走 SSH，Windows 文件可回退 SMB。
+- `transport` 取 `auto`、`ssh`、`smb`；命令只走 SSH，`transport: "smb"` 的 Windows 主机不能执行命令。
 - `shell` 取 `cmd` 或 `powershell`；用 powershell 会自动关进度条，避免非交互 SSH 下 `Write-Progress` 报错。
+- `smb_share` 是 SMB 回退的共享名，如 `C$`。
+- `domain` 用于 Windows 域账号。
 - `output_encoding` 指定解码，如 `cp936`、`utf-16-le`；中文乱码时再试 `utf8_output: true`（先执行 `chcp 65001`）。
+- 高安全环境设 `strict_host_key: true`；默认 `false`。
 
 ## 工具
 
@@ -61,7 +64,7 @@ description: 连接 Linux 与 Windows 远程主机：SSH 执行命令、SCP 传�
 {"alias": "win01", "command": "Get-Service | Where-Object Status -eq 'Running'", "shell": "powershell"}
 ```
 
-- 默认超时 30 秒，最大 600 秒。
+- 默认超时 30 秒，最大 600 秒；输出截断到 64KB。
 - Windows 跑 PowerShell 用 `"shell": "powershell"`，不要把 `powershell -NoProfile -Command` 嵌进 cmd；嵌套会多一层转义，进度条还会报错。
 - cmd 的 `timeout /t` 在 SSH 非交互会话里会报重定向错误，等待改用 `Start-Sleep` 配 PowerShell。
 - 退出码、stdout、stderr 原样返回，不要只看 stdout；`findstr`、`netstat | findstr` 无匹配返回 1 属正常。
@@ -107,7 +110,7 @@ description: 连接 Linux 与 Windows 远程主机：SSH 执行命令、SCP 传�
 - 重复部署用 `if_changed: true`：SHA256 相同跳过并返回 `skipped`，仅限 SSH 单文件，SMB 不支持。
 - 传输默认超时 300 秒，可用 `timeout` 调到最大 3600 秒。
 - Windows 有 SSH 走 SCP；只有 SSH 连接失败（退出码 255）且配了 `smb_share` 才回退 SMB，认证或路径错误直接报出。SMB 不支持目录，先打包。
-- `remote_upload` 传 `backup: true` 时覆盖前在远端备份，结果带 sha256。SMB 路径可写共享相对路径。
+- `remote_upload` 传 `backup: true` 时覆盖前在远端备份，结果带 SHA256。SMB 路径可写共享相对路径。
 
 ## RDP
 
@@ -120,7 +123,7 @@ Linux：xfreerdp /v:10.0.0.12 /u:administrator /p:<密码> /f
 
 ## Windows 没有 SSH
 
-`remote_exec` 报“Windows 主机未开启 OpenSSH”时，按 `references/windows-openssh.md` 让用户在桌面启用 sshd、放行 22 端口后重试；不要在 SMB 上找命令执行的替代方案。
+`remote_exec` 报「Windows 主机未开启 OpenSSH」时，按 `references/windows-openssh.md` 让用户在桌面启用 sshd、放行 22 端口后重试；不要在 SMB 上找命令执行的替代方案。
 
 ## 排障
 

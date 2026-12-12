@@ -15,6 +15,8 @@ MySQL 与虚谷数据库命令行工具与技能，避免每次临时写连接�
 
 ## 安装
 
+依赖 Python 3、Java 与对应 JDBC 驱动。驱动默认从 `~/.m2/repository` 找 MySQL Connector/J 与虚谷 JDBC，按版本号取最新，也可用 `DB_JDBC_CLASSPATH` 指定。缺 `java` 或 `DbCli.jar` 时启动直接退出；缺驱动只在 stderr 警告。
+
 ```bash
 claude plugin install database@himmeltala-claude-plugins
 ```
@@ -47,6 +49,33 @@ python3 cli/db.py query --raw --json '{"connection":"dev","sql":"SELECT phone FR
 
 `list-connections`、`add-connection`、`remove-connection`、`ping`、`query`、`execute`、`list-tables`、`describe-table`、`list-schemas`
 
+## 只读与写入
+
+- `query` 只执行只读语句（`SELECT`、`WITH`、`VALUES`、`SHOW`、`EXPLAIN`、`DESC` 等），写语句在**执行前**被拒并提示改用 `execute`；`SELECT … FOR UPDATE`、`SHOW CREATE TABLE` 放行。
+- `query` 返回 `writeGuard`：`sqlPrecheck` 恒为 true（SQL 预检层拦截），`driverReadOnly` 表示驱动是否确认只读（MySQL 为 true，虚谷为 false）。
+- `execute` 一次只执行一条语句；检测到多条（分号后还有内容）直接拒绝。驱动对多语句会先部分执行再报错，结果不可控。结尾多余分号不算多语句。
+- `execute` 返回 `statement` 区分 `ddl` / `control` / `dml`：前两类没有影响行数概念（MySQL 报 0、虚谷报 -1），统一给 `updateCount: null` 并附 `note`；`dml` 返回真实行数（0 表示没有匹配行）。执行的 SQL 警告放进 `warnings`。
+- 每次调用新建连接，只执行一条语句并自动提交；不跨调用保留事务，多语句原子操作不在本工具范围。
+
+## 结果与限制
+
+- 结果超过 `maxRows` 时返回 `truncated: true`，按页继续取；`maxRows` 默认 200，上限 5000，超出直接报错。`execute` 的 SELECT 结果同样受 `maxRows` 限制。
+- CLOB/NClob 转字符串、BLOB 转 Base64、SQLXML 与数组展开。单个 LOB 值默认最多 100000 字符/字节（`maxLobChars` 可调），超出追加截断标记。
+- 返回值归一化：时间统一 `yyyy-MM-dd HH:mm:ss[.fff]`（日期 `yyyy-MM-dd`），不受驱动原生格式影响；`describe` 里 MySQL 的裸 `"NULL"` 默认值归一为空；`list-tables` 在 MySQL 下用库名补 `schema`。
+- 单次调用 120 秒超时；长查询按 Ctrl-C 结束 CLI，同时终止对应 Java 子进程。
+
+## 脱敏
+
+`query` 与 `execute` 的结果默认按列名脱敏，列名包含关键词就遮：密钥整值换 `******`；姓名留首字；手机留首 3 尾 4；身份证与证件号留前 6 后 4；邮箱遮本地部分；银行卡留尾 4；编号类留尾 2；地址留前 6 字。列名认不出时仍按内容遮密码赋值、令牌、连接串密码、认证头、JWT、云令牌、私钥、手机号、身份证、银行卡、车牌、邮箱、IP 与 MAC。
+
+结果附 `maskedColumns` 与 `maskNote`。`--raw` 或 `DB_MASK_OFF=1` 取原值；`list-tables`、`describe-table` 等结构类命令不脱敏。完整规则见 `skills/database-access/SKILL.md`。
+
+## 虚谷与 MySQL
+
+- 虚谷 JDBC 必须带库名（`database`），只给 host/port 时提前报明确错误。
+- `describe-table` 对小写表名会自动按大写重试并返回 `resolvedTable`，查不到时给 `note`。
+- MySQL 默认 `sslMode=PREFERRED`，优先 TLS，服务器不支持时回退明文；强制 TLS 用 `sslMode=REQUIRED`。
+
 ## 查询结果截图
 
 `cli/db_query_shot.py` 只生成 HTML，不访问数据库，也不负责截图：
@@ -56,22 +85,6 @@ python3 cli/db_query_shot.py render --json '{"tab":"demo_table @demo_db (127.0.0
 ```
 
 一条查询一张图，干净网格，图内不写标题与说明；关键行用 `mark` 指向行号，截 `id="mark"` 元素画红框。完整规则与字段说明见 `skills/database-access/references/evidence-screenshot.md`。
-
-## 行为
-
-- `query` 只执行只读语句（`SELECT`、`WITH`、`VALUES`、`SHOW`、`EXPLAIN`、`DESC` 等），写语句在**执行前**被拒并提示改用 `execute`；`SELECT … FOR UPDATE`、`SHOW CREATE TABLE` 放行。返回 `writeGuard`：`sqlPrecheck` 恒为 true（SQL 预检层拦截），`driverReadOnly` 表示驱动是否确认只读（MySQL 为 true，虚谷为 false）。
-- `execute` 一次只执行一条语句；检测到多条（分号后还有内容）直接拒绝。驱动对多语句会先部分执行再报错，结果不可控。结尾多余分号不算多语句。
-- `execute` 返回 `statement` 区分 `ddl` / `control` / `dml`：前两类没有影响行数概念（MySQL 报 0、虚谷报 -1），统一给 `updateCount: null` 并附 `note`；`dml` 返回真实行数（0 表示没有匹配行）。执行的 SQL 警告放进 `warnings`。
-- CLOB/NClob 转字符串、BLOB 转 Base64、SQLXML 与数组展开。单个 LOB 值默认最多 100000 字符/字节（`maxLobChars` 可调），超出追加截断标记。
-- 结果超过 `maxRows` 时返回 `truncated: true`，按页继续取；`maxRows` 上限 5000，超出直接报错。`execute` 的 SELECT 结果同样受 `maxRows` 限制。
-- `query` 与 `execute` 的结果默认按列名脱敏，匹配宽松：列名包含关键词就遮。`password`、`token`、`cookie`、`session` 一类整值换 `******`；`name`、姓名、名称、联系人留首字；手机号留首 3 尾 4；身份证留前 6 后 4；邮箱只遮本地部分、保留域名；银行卡、账户、编号、编码、单号、证件号、车牌、地址按各自规则保留局部。结果附 `maskedColumns` 与 `maskNote`。任意单元格里的密码赋值、令牌、连接串密码、Bearer/Basic、JWT、云令牌、私钥、手机号、身份证、银行卡、车牌、邮箱也按内容遮，不依赖列名。`--raw` 或 `DB_MASK_OFF=1` 取原值；`list-tables`、`describe-table` 等结构类命令不脱敏。
-- 虚谷 JDBC 必须带库名（`database`），只给 host/port 时提前报明确错误；`describe-table` 对小写表名会自动按大写重试并返回 `resolvedTable`，查不到时给 `note`。
-- `add-connection` 总是写入配置文件；`remove-connection` 从配置文件删除。
-- 返回值归一化：时间统一 `yyyy-MM-dd HH:mm:ss[.fff]`（日期 `yyyy-MM-dd`），不受驱动原生格式影响；`describe` 里 MySQL 的裸 `"NULL"` 默认值归一为空；`list-tables` 在 MySQL 下用库名补 `schema`。
-- MySQL 默认 `sslMode=PREFERRED`，优先 TLS，服务器不支持时回退明文；强制 TLS 用 `sslMode=REQUIRED`。
-- 每次调用新建连接，只执行一条语句并自动提交；不跨调用保留事务，多语句原子操作不在本工具范围。
-- 启动时检查 `java`、`DbCli.jar` 与 JDBC 驱动；缺 `java` 或 jar 直接退出，缺驱动在 stderr 警告。
-- 长查询按 Ctrl-C 结束 CLI，同时终止对应 Java 子进程；单次调用 120 秒超时。
 
 ## 实现
 
@@ -83,7 +96,6 @@ python3 cli/db_query_shot.py render --json '{"tab":"demo_table @demo_db (127.0.0
   - `tools/MysqlDialect.java`、`tools/XuguDialect.java`：URL、元数据定位、表名候选、关键字策略
   - `tools/Support.java`：结果值归一化（LOB、数值、时间、数组）
 - 执行层直接用 JDBC（`DriverManager`/`PreparedStatement`/`ResultSet`/`DatabaseMetaData`），方言只承载差异，不做 SQL 拼装
-- 驱动：自动从 `~/.m2/repository` 找虚谷与 MySQL JDBC，按版本号取最新；可用 `DB_JDBC_CLASSPATH` 覆盖
 - 驱动 classpath 在每次调用时计算，装新驱动无需重启任何服务
 
 新增数据库类型：实现 `Dialect` 并在 `Dialect.of` 注册；执行逻辑无需改动。

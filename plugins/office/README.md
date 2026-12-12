@@ -15,13 +15,13 @@ Word、Excel 与 PDF 命令行工具。提供基础接口，避免每次为写�
 
 依赖：
 
-- Python 3.9 及以上（本机 3.13）
+- Python 3.9 及以上
 - python-docx 1.2.0
 - openpyxl 3.1.5
 - Pillow（保留 xlsx 图片时需要）
 - pdfplumber 0.11.11（PDF 抽取，自动带 pdfminer.six）
 
-不需要 MCP SDK。安装插件前先确认依赖：
+不需要 MCP SDK。安装前先确认依赖：
 
 ```bash
 python3 -c "import docx, openpyxl, PIL, pdfplumber; print('ok')"
@@ -57,10 +57,10 @@ python3 cli/office.py excel_read --args-file args.json --pretty
 | `word_markdown` | Markdown 转 docx |
 | `word_fill_placeholders` | 替换正文、表格、页眉页脚中的占位符 |
 | `word_fill_table` | 按序号或表头定位表格，替换或追加数据行 |
-| `word_edit` | 编辑已有文档：替换文字、插入或删除段落（支持 `match=contains` 包含匹配）、删除表格 |
+| `word_edit` | 编辑已有文档：替换文字、插入或删除段落（支持 `match=contains`）、删除表格 |
 | `word_insert_image` | 向已有文档追加图片与图注，文末或指定段落后 |
 | `word_extract_markdown` | 按文档顺序把正文抽取为 Markdown 文件 |
-| `pdf_extract_markdown` | 按页把 PDF 抽取为 Markdown 文件，带页码注释、标题层级与表格；扫描件需先 OCR |
+| `pdf_extract_markdown` | 按页把 PDF 抽取为 Markdown，带页码注释、标题层级与表格；扫描件需先 OCR |
 | `excel_inspect` | 查看 xlsx 结构：sheet、维度、合并、列宽、样例行与样例行样式 |
 | `excel_read` | 按区域或表头读取数据，默认 5 行；`include_formulas` 让公式单元格返回 `{formula, value}` |
 | `excel_create` | 新建工作簿，含表头样式、列宽、冻结、筛选、合并 |
@@ -85,7 +85,7 @@ cli/
   office.py       CLI 入口
 ```
 
-每个能力一个模块，schema 在 `registry.py`，操作枚举与 handler 共用 `constants.py`。参数错误原样返回；未预期异常只回通用文案，traceback 进 stderr。
+每个能力一个模块，schema 在各子包 `registry.py`，操作枚举与 handler 共用 `constants.py`。参数错误原样返回；未预期异常只回通用文案，traceback 进 stderr。
 
 开发约定：
 

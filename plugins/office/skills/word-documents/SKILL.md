@@ -5,7 +5,7 @@ description: 用命令行工具生成或修改 Word 文档：检查结构、整�
 
 # Word 文档
 
-用本插件 `cli/office.py` 处理 docx。基础排版交给工具，特殊模板排版写专用脚本。
+用本插件 `cli/office.py` 处理 docx。基础排版交给工具，特殊模板排版写专用脚本；只处理 `.docx`，不支持 `.doc`。
 
 ## 调用方式
 
@@ -45,9 +45,12 @@ python3 <插件根>/cli/office.py schema word_create    # 参数 schema
 
 流程：先 `word_inspect` 看模板；按任务选写入工具；写完再 `word_inspect` 读回验证。
 
-`word_edit` 的替换按字面写入，正则模式也不展开反向引用；`selector` 为正文段落序号（从 0 开始，可用 `word_inspect` 大纲里的 `index`）或段落文本。多行段落用全文匹配会失败时，传 `match: "contains"` 按包含匹配，命中多段会报错，此时改用段落序号。
+## 常用参数
 
-常用块类型见 `word_create`：`cover`、`heading`、`paragraph`、`list`、`table`、`code`、`image`、`page_break`、`toc`。标题不自动编号，需要编号时写进文本。
+- `word_fill_placeholders` 默认替换 `{{key}}`，`strict` 控制缺失键是否报错；正文、表格、页眉页脚都会处理。
+- `word_fill_table` 按表格序号或表头文字定位，`mode` 选替换或追加，保留原型行样式与行高。
+- `word_edit` 的替换按字面写入，正则模式也不展开反向引用；`selector` 为正文段落序号（从 0 开始，可用 `word_inspect` 大纲里的 `index`）或段落文本。多行段落用全文匹配会失败时，传 `match: "contains"` 按包含匹配，命中多段会报错，此时改用段落序号。
+- `word_create` 常用块类型：`cover`、`heading`、`paragraph`、`list`、`table`、`code`、`image`、`page_break`、`toc`。标题不自动编号，需要编号时写进文本。
 
 ## 基础接口边界
 

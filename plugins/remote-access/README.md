@@ -29,7 +29,15 @@ claude plugin install remote-access@himmeltala-claude-plugins
 
 ## 使用
 
-先在 `hosts.json` 里登记主机，再按任务调用工具；命令、传输与探测的写法见「工具」与「示例」。
+先在 `hosts.json` 里登记主机，再按任务调用工具：
+
+```json
+{"alias": "linux01", "command": "df -h"}
+{"alias": "win01", "command": "Get-Service", "shell": "powershell"}
+{"alias": "win01", "local": "/tmp/a.txt", "remote": "C:\\Users\\Administrator\\a.txt"}
+```
+
+`shell: "powershell"` 会自动加 `$ProgressPreference='SilentlyContinue'`，避免非交互 SSH 下 `Write-Progress` 报控制台错误。
 
 ## 配置
 
@@ -59,12 +67,20 @@ claude plugin install remote-access@himmeltala-claude-plugins
 }
 ```
 
-- `password` 支持明文或 `${ENV:VAR}`。
-- `key_path` 走公钥，优先于密码。
-- `transport`：`auto`、`ssh`、`smb`；命令只走 SSH。
-- `strict_host_key: true` 时严格校验主机指纹。
-- `output_encoding`：强制输出解码，如 `cp936`、`utf-16-le`；默认依次尝试 UTF-8、带 BOM 或 NUL 的 UTF-16、GB18030。
-- `utf8_output: true`：Windows cmd 命令前加 `chcp 65001>nul`，减少中文乱码。
+| 字段 | 说明 |
+|---|---|
+| `host`、`user` | 必填 |
+| `os` | `linux` 或 `windows`，默认 `linux` |
+| `port` | SSH 端口，默认 22 |
+| `password` | 明文或 `${ENV:VAR}`，优先用环境变量 |
+| `key_path` | 公钥登录，优先于密码 |
+| `transport` | `auto`、`ssh`、`smb`；命令只走 SSH |
+| `shell` | `cmd` 或 `powershell`，默认 `cmd` |
+| `smb_share` | SMB 共享名，如 `C$`；无 SSH 时的文件回退 |
+| `domain` | Windows 域账号的域 |
+| `strict_host_key` | `true` 时严格校验主机指纹，默认 `false` |
+| `output_encoding` | 强制输出解码，如 `cp936`、`utf-16-le`；默认依次尝试 UTF-8、带 BOM 或 NUL 的 UTF-16、GB18030 |
+| `utf8_output` | `true` 时 Windows cmd 命令前加 `chcp 65001>nul`，减少中文乱码 |
 
 也可用 `REMOTE_ACCESS_CONFIG` 指定其他配置文件路径。
 
@@ -83,33 +99,28 @@ claude plugin install remote-access@himmeltala-claude-plugins
 | `remote_service` | 服务列表、状态、启停、重启（systemd / Windows 服务）；`wait_port` 等端口就绪 |
 | `remote_schtask` | Windows 计划任务增删查启停 |
 | `remote_upload` | 上传文件，优先 SCP，Windows 可回退 SMB；默认不覆盖远端，`if_changed` 按 SHA256 跳过相同文件，`backup` 覆盖前备份原文件，结果带 SHA256 |
+| `remote_download` | 下载文件，默认不覆盖本地 |
+| `remote_list` | 列远端目录 |
 | `remote_tunnel_start` | 建立 SSH 本地端口转发，返回隧道 id |
 | `remote_tunnel_list` | 列出存活隧道 |
 | `remote_tunnel_stop` | 关闭隧道 |
-| `remote_download` | 下载文件，默认不覆盖本地 |
-| `remote_list` | 列远端目录 |
 
-## 示例
+## 传输与回退
 
-```json
-{"alias": "linux01", "command": "df -h"}
-{"alias": "win01", "command": "Get-Service", "shell": "powershell"}
-{"alias": "win01", "local": "/tmp/a.txt", "remote": "C:\\Users\\Administrator\\a.txt"}
-{"alias": "win01", "local": "/tmp/app.jar", "remote": "D:\\apps\\app.jar", "overwrite": true}
-{"alias": "win01", "remote": "C:\\logs\\app.log", "local": "/tmp/app.log"}
-```
-
-`shell: "powershell"` 会自动加 `$ProgressPreference='SilentlyContinue'`，避免非交互 SSH 下 `Write-Progress` 报控制台错误。
+- 命令只走 SSH；`transport: "smb"` 的 Windows 主机不能执行命令。
+- Windows 有 SSH 时文件走 SCP；只有 SSH 连接失败（退出码 255）且配了 `smb_share` 才回退 SMB。认证、权限、路径错误原样返回。
+- SMB 不支持目录，先打包再传。
+- 上传默认拒绝覆盖远端文件，下载默认拒绝覆盖本地文件；需要覆盖传 `overwrite: true`。上传默认自动建缺失父目录，不想建传 `create_dirs: false`。
+- 重复部署用 `if_changed: true`：SHA256 相同跳过并返回 `skipped`，仅限 SSH 单文件，SMB 不支持。
+- 命令默认 30 秒超时，最大 600 秒；文件传输默认 300 秒，最大 3600 秒；输出截断到 64KB。
 
 ## 安全约定
 
 - 密码经 `SSHPASS` 环境变量或临时 `smbclient -A` 文件传递，不放进 argv。
 - 工具结果不返回密码。
-- 上传默认拒绝覆盖远端文件，下载默认拒绝覆盖本地文件。
-- 命令默认 30 秒超时，最大 600 秒；文件传输默认 300 秒，最大 3600 秒；输出截断到 64KB。
-- SCP 只在 SSH 连接失败（退出码 255）时回退 SMB，认证、权限、路径错误原样返回。
-- 删除、关机、重启等危险命令由 skill 要求先确认。
+- 删除、关机、重启等危险命令先向用户确认。
 - Windows 未开 OpenSSH 时，命令工具直接报错；按 `skills/remote-operations/references/windows-openssh.md` 启用。
+- RDP 只给出连接命令，MCP 不操作图形桌面。
 
 ## 返回约定
 
