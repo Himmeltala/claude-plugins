@@ -6,8 +6,8 @@
 
 | 组件 | 类型 | 作用 |
 |---|---|---|
-| `comment-trim` | 技能 | 代码内部注释的写法与裁剪：默认不写、只讲本段代码、行内注释一到两行、函数文档注释一律多行 Javadoc、字段与常量用 `//`、编辑文件时整文件顺手清干净 |
-| `header-comment` | 技能 | 文件头：除 Java 外共用六字段（Author、Date、LastEditors、LastEditTime、FilePath、Description），注释符号随语言变；Java 不写；附带 `cli/header_comment.py` 批量补齐/更新 |
+| `comment-trim` | 技能 | 代码内部注释的通用写法与裁剪；语言专属注释规则放在 `skills/comment-trim/references/` |
+| `header-comment` | 技能 | 文件头的通用六字段规则与批量 CLI；语言专属写法放在 `skills/header-comment/references/`，具体语言由 `cli/header_comment_tool/languages/` 处理器执行 |
 
 ## 安装
 
