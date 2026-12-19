@@ -1,7 +1,7 @@
 # @Author: Himmeltala
 # @Date: 2026-12-04 10:09:41
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:52:41
+# @LastEditTime: 2026-12-19 11:38:19
 # @FilePath: \plugins\office\tests\run_tests.py
 # @Description: 用命令行工具跑一遍主流程并保存输出。
 
@@ -67,7 +67,7 @@ def main():
         status = "OK " if records[-1]["exit"] == 0 else "ERR"
         print(f"[{n:02d}] {status} {label}")
 
-    # ---------- Word ----------
+    # Word 流程
     step("inspect 结构", "word_inspect", {"path": str(docx)})
     step("inspect 带文本", "word_inspect", {"path": str(docx), "include_text": True, "max_paragraphs": 5})
     step("占位符替换", "word_fill_placeholders", {
@@ -128,7 +128,7 @@ def main():
         "output": str(OUT / "with_image.docx"),
     })
 
-    # ---------- Excel ----------
+    # Excel 流程
     step("inspect 结构", "excel_inspect", {"path": str(xlsx)})
     step("按表头读 5 行", "excel_read", {
         "path": str(xlsx), "sheet": "数据", "header_row": 1,

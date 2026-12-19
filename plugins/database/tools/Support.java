@@ -14,14 +14,15 @@ import java.util.List;
 /**
  * 结果值归一化与参数解析：与数据库方言无关，只依赖 JDBC 标准类型。
  *
- * @author zhengrenfu
- * @since 2026-12-04
- * @version 0.3.1
  */
 public final class Support {
-    /** 单次返回的 LOB 字符/字节上限，超出截断并标记。 */
+    /**
+     * 单次返回的 LOB 字符/字节上限，超出截断并标记。
+     */
     public static final int MAX_LOB_CHARS = 100000;
-    /** maxLobChars 的硬上限，避免一次把超大对象整个读进内存。 */
+    /**
+     * maxLobChars 的硬上限，避免一次把超大对象整个读进内存。
+     */
     public static final int MAX_LOB_LIMIT = 1000000;
 
     private Support() {
@@ -75,7 +76,9 @@ public final class Support {
         return String.valueOf(v);
     }
 
-    /** 时间统一成 yyyy-MM-dd HH:mm:ss[.fff]，避免不同驱动给出 2026-12-04T08:30 与 2026-12-04 08:30:00.0 两种格式。 */
+    /**
+     * 时间统一成 yyyy-MM-dd HH:mm:ss[.fff]，避免不同驱动给出 2026-12-04T08:30 与 2026-12-04 08:30:00.0 两种格式。
+     */
     public static String dateTimeText(LocalDateTime dt) {
         return dt.toLocalDate() + " " + two(dt.getHour()) + ":" + two(dt.getMinute()) + ":" + two(dt.getSecond())
                 + fraction(dt.getNano());
@@ -96,7 +99,9 @@ public final class Support {
         return n < 10 ? "0" + n : String.valueOf(n);
     }
 
-    /** MySQL 元数据把"无默认值"报成裸 NULL 字符串，字面量 'NULL' 则带引号。 */
+    /**
+     * MySQL 元数据把"无默认值"报成裸 NULL 字符串，字面量 'NULL' 则带引号。
+     */
     public static String nullDefault(String value) {
         return value != null && "NULL".equalsIgnoreCase(value.trim()) ? null : value;
     }

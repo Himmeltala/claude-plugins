@@ -2,7 +2,7 @@
  * @Author: Himmeltala
  * @Date: 2026-12-02 22:42:28
  * @LastEditors: Himmeltala
- * @LastEditTime: 2026-12-07 21:52:41
+ * @LastEditTime: 2026-12-19 11:38:19
  * @FilePath: \plugins\browser\tests\browser-instances.test.mjs
  * @Description: 浏览器实例并发与关闭的单元测试
  */
@@ -17,7 +17,13 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../mcp/browser-server.mjs')
-const CHROMIUM = process.env.CHROMIUM_BIN || '/usr/bin/chromium'
+const CHROMIUM = process.env.CHROMIUM_BIN || [
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+  '/usr/bin/google-chrome-stable',
+  '/usr/bin/google-chrome',
+  '/opt/google/chrome/chrome',
+].find((candidate) => fs.existsSync(candidate)) || '/usr/bin/chromium'
 const hasChromium = fs.existsSync(CHROMIUM)
 
 function parseResult(result) {

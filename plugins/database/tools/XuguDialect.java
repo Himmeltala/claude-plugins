@@ -14,9 +14,6 @@ import java.util.Set;
  * <p>与 MySQL 的差异集中在：JDBC URL 必须带库名、元数据用 schema 定位、对象名默认大写、
  * 驱动 setReadOnly 不生效且对写语句会先执行再抛空指针。
  *
- * @author zhengrenfu
- * @since 2026-12-04
- * @version 0.3.1
  */
 public class XuguDialect implements Dialect {
     @Override

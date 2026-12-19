@@ -2,7 +2,7 @@
  * @Author: Himmeltala
  * @Date: 2026-12-09 10:00:00
  * @LastEditors: Himmeltala
- * @LastEditTime: 2026-12-09 10:00:00
+ * @LastEditTime: 2026-12-19 11:39:07
  * @FilePath: \plugins\browser\mcp\protocol.mjs
  * @Description: MCP JSON-RPC 协议层：生命周期协商、参数校验、请求分发与错误分类
  */
@@ -45,7 +45,7 @@ export function validateArguments(inputSchema, args) {
   return args
 }
 
-// 协议层不接触浏览器与 stdio：注册表与工具执行由调用方注入。
+// 协议层不接触浏览器与 stdio，注册表与工具执行通过参数注入。
 export function createProtocol({ tools, serverInfo, callTool }) {
   const byName = new Map(tools.map((tool) => [tool.name, tool]))
 

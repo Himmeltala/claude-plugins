@@ -10,9 +10,6 @@ import java.util.Set;
 /**
  * MySQL / MariaDB 方言。
  *
- * @author zhengrenfu
- * @since 2026-12-04
- * @version 0.3.1
  */
 public class MysqlDialect implements Dialect {
     @Override

@@ -1,3 +1,12 @@
+/*
+ * @Author: Himmeltala
+ * @Date: 2026-12-13 03:57:57
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-19 11:39:07
+ * @FilePath: \plugins\browser\mcp\core\config.mjs
+ * @Description: 环境变量、浏览器路径探测、端口探测与实例号解析
+ */
+
 // 配置与进程环境探测：只读常量和无状态函数。
 
 import fs from 'node:fs'
@@ -6,7 +15,24 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
-export const CHROMIUM = process.env.CHROMIUM_BIN || '/usr/bin/chromium'
+function findChromium() {
+  if (process.env.CHROMIUM_BIN) return process.env.CHROMIUM_BIN
+  for (const candidate of [
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/google-chrome',
+    '/opt/google/chrome/chrome',
+  ]) {
+    try {
+      fs.accessSync(candidate, fs.constants.X_OK)
+      return candidate
+    } catch {}
+  }
+  return '/usr/bin/chromium'
+}
+
+export const CHROMIUM = findChromium()
 export const TESSERACT = process.env.TESSERACT_BIN || '/usr/bin/tesseract'
 export const OCR_TIMEOUT_MS = 60000
 export const PROFILE = process.env.BROWSER_PROFILE || '/tmp/claude-browser-profile'
@@ -47,7 +73,7 @@ export async function isPortFreeAll(port) {
 }
 
 // 从 start 起找 count 个 IPv4/IPv6 都空闲的端口；端口被其他会话的 Chromium 占用时不再硬撞。
-// 探测与绑定之间仍有竞态，spawnChrome 失败时由调用方换下一个候选端口。
+// 探测与绑定之间仍有竞态，启动失败时换下一个候选端口。
 export async function pickFreePorts(start, count, maxTries = 200) {
   const ports = []
   for (let port = start; port < start + maxTries && ports.length < count; port++) {
@@ -81,7 +107,7 @@ export function resolveDisplayEnv() {
   return null
 }
 
-// 未指定实例时只有唯一实例才自动选中，多个实例必须由调用方明确指定。
+// 未指定实例时仅唯一实例可自动选中，多实例必须显式传 instanceId。
 export function resolveInstanceId(ids, requested) {
   if (requested) {
     if (!ids.includes(requested)) throw new Error(`实例不存在：${requested}（现有：${ids.join(', ') || '无'}）`)

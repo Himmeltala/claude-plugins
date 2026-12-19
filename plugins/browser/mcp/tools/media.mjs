@@ -1,3 +1,12 @@
+/*
+ * @Author: Himmeltala
+ * @Date: 2026-12-13 03:57:57
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-19 11:38:19
+ * @FilePath: \plugins\browser\mcp\tools\media.mjs
+ * @Description: 截图、PDF、原图保存与元素 OCR
+ */
+
 // 截图、元素截图、标注截图、原图保存、PDF 与元素 OCR。
 
 import fs from 'node:fs'

@@ -22,7 +22,7 @@ claude plugin install browser@himmeltala-claude-plugins
 
 ## 使用
 
-浏览器默认 `/usr/bin/chromium`，可用 `CHROMIUM_BIN`、`BROWSER_PROFILE`、`BROWSER_PORT` 覆盖。`BROWSER_PORT`（默认 9444）是起始端口，被占用时自动顺延；profile 按端口隔离为 `<BROWSER_PROFILE>-<端口>`，多会话可并行。
+浏览器默认依次查找 `/usr/bin/chromium`、`/usr/bin/chromium-browser`、`/usr/bin/google-chrome-stable`、`/usr/bin/google-chrome`、`/opt/google/chrome/chrome`，可用 `CHROMIUM_BIN`、`BROWSER_PROFILE`、`BROWSER_PORT` 覆盖。`BROWSER_PORT`（默认 9444）是起始端口，被占用时自动顺延；profile 按端口隔离为 `<BROWSER_PROFILE>-<端口>`，多会话可并行。
 
 `browser_launch` 支持 `headless`：默认 `true`；传 `false` 启动有头 Chromium，需要 `DISPLAY` 或 `WAYLAND_DISPLAY`，未设置时若存在 `/tmp/.X11-unix/X0` 自动使用 `:0`。有头/无头是进程级参数，同一进程内不能混用；切换模式先 `browser_close({all:true})` 再重新 launch。排查启动失败可设 `BROWSER_DEBUG=1`，把 Chromium stderr 打到 MCP 进程。
 

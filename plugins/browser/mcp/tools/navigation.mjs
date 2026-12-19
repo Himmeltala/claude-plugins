@@ -1,3 +1,12 @@
+/*
+ * @Author: Himmeltala
+ * @Date: 2026-12-13 03:57:57
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-19 11:39:07
+ * @FilePath: \plugins\browser\mcp\tools\navigation.mjs
+ * @Description: 导航、等待、按键、分页与滚动
+ */
+
 // 导航、等待、按键与滚动。依赖 manager 的页面执行能力。
 
 import { DEFAULT_WAIT_MS, DEFAULT_TIMEOUT_MS, sleep } from '../core/config.mjs'
@@ -142,7 +151,7 @@ export function createNavigationTools(manager) {
 
   async function navigate(inst, url, waitMs = DEFAULT_WAIT_MS, readyText = null, timeoutMs = DEFAULT_TIMEOUT_MS) {
     await manager.leaveFrame(inst)
-    // 慢页面可能让 Page.navigate 长时间不返回；超时后停止加载，把状态交给调用方判断。
+    // 慢页面可能让 Page.navigate 长时间不返回；超时后停止加载并返回状态。
     let timedOut = false
     const nav = manager.cdp(inst, 'Page.navigate', { url }).catch(() => null)
     await Promise.race([nav, sleep(timeoutMs).then(() => { timedOut = true })])
@@ -152,7 +161,7 @@ export function createNavigationTools(manager) {
     await sleep(waitMs)
     manager.ensureOpen(inst)
     await manager.refreshFrameTree(inst)
-    // 等待超时不抛错，把结果交给调用方判断。
+    // 等待超时不抛错，结果通过返回值表达。
     const readyTextFound = readyText ? await waitForText(inst, readyText, DEFAULT_TIMEOUT_MS) : null
     return {
       ok: true,

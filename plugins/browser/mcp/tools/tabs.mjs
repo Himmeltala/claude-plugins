@@ -1,3 +1,12 @@
+/*
+ * @Author: Himmeltala
+ * @Date: 2026-12-13 03:57:57
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-19 11:38:19
+ * @FilePath: \plugins\browser\mcp\tools\tabs.mjs
+ * @Description: 页签列表、新建、切换与关闭
+ */
+
 // 页签管理与切换，负责实例当前 target/session 的迁移。
 
 import { sleep } from '../core/config.mjs'

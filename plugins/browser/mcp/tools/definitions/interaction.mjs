@@ -1,3 +1,12 @@
+/*
+ * @Author: Himmeltala
+ * @Date: 2026-12-13 03:57:57
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-19 11:38:19
+ * @FilePath: \plugins\browser\mcp\tools\definitions\interaction.mjs
+ * @Description: 交互类工具协议定义
+ */
+
 // 点击、输入、下拉、悬停与上传工具的协议定义。
 
 import { INSTANCE_ID_SCHEMA } from './common.mjs'

@@ -1,3 +1,12 @@
+/*
+ * @Author: Himmeltala
+ * @Date: 2026-12-13 03:57:57
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-19 11:38:19
+ * @FilePath: \plugins\browser\mcp\lib\marks.mjs
+ * @Description: 截图标注的编号、图例与裁剪框计算
+ */
+
 // 截图标注的纯计算：编号、图例与裁剪框。不接触浏览器。
 
 export const symbols = (n) => (n >= 1 && n <= 20) ? String.fromCharCode(0x245F + n) : `[${n}]`

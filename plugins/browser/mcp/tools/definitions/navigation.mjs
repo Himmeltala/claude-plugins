@@ -1,3 +1,12 @@
+/*
+ * @Author: Himmeltala
+ * @Date: 2026-12-13 03:57:57
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-19 11:38:19
+ * @FilePath: \plugins\browser\mcp\tools\definitions\navigation.mjs
+ * @Description: 导航、等待、页签与 iframe 工具协议定义
+ */
+
 // 导航、等待、按键、页签与 iframe 工具的协议定义。
 
 import { DEFAULT_TIMEOUT_MS, DEFAULT_WAIT_MS } from '../../core/config.mjs'

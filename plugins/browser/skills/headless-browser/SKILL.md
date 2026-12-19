@@ -85,7 +85,7 @@ MCP 服务名 `chromium`，工具全名是 `mcp__plugin_browser_chromium__<工�
 
 ## 环境变量
 
-- `CHROMIUM_BIN`：Chromium 路径，默认 `/usr/bin/chromium`。
+- `CHROMIUM_BIN`：浏览器路径；未设置时依次查找 `/usr/bin/chromium`、`/usr/bin/chromium-browser`、`/usr/bin/google-chrome-stable`、`/usr/bin/google-chrome`、`/opt/google/chrome/chrome`。
 - `BROWSER_PROFILE`：profile 根目录，默认 `/tmp/claude-browser-profile`；实际按端口隔离为 `<BROWSER_PROFILE>-<端口>`。
 - `BROWSER_PORT`：调试端口起始值，默认 9444，被占用时自动顺延。
 - `TESSERACT_BIN`：tesseract 路径，默认 `/usr/bin/tesseract`。

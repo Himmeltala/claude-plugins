@@ -1,3 +1,12 @@
+/*
+ * @Author: Himmeltala
+ * @Date: 2026-12-13 03:57:57
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-19 11:38:19
+ * @FilePath: \plugins\browser\mcp\tools\read.mjs
+ * @Description: 页面文本、JS、元素列表与控制台读取
+ */
+
 // 页面读取：文本、JS、元素列表与控制台。
 
 import { DEFAULT_EVAL_MAX_CHARS } from '../core/config.mjs'

@@ -10,18 +10,19 @@ import java.util.*;
  * 方言差异（URL、元数据语义、大小写、SQL 预检关键字）由 {@link Dialect} 承载，
  * 本类只负责协议、执行与结果输出。
  *
- * @author zhengrenfu
- * @since 2026-11-27
- * @version 0.3.1
  */
 public class DbCli {
     static final int MAX_ROWS_LIMIT = 5000;
 
-    /** 不返回影响行数的语句类型：MySQL 报 0、虚谷报 -1，统一为 null。 */
+    /**
+     * 不返回影响行数的语句类型：MySQL 报 0、虚谷报 -1，统一为 null。
+     */
     static final Set<String> DDL_KEYWORDS = new HashSet<>(Arrays.asList(
             "CREATE", "DROP", "ALTER", "TRUNCATE", "RENAME", "COMMENT", "GRANT", "REVOKE",
             "ANALYZE", "OPTIMIZE", "VACUUM", "REINDEX"));
-    /** 会话/管理类语句，同样没有"影响行数"的概念。 */
+    /**
+     * 会话/管理类语句，同样没有"影响行数"的概念。
+     */
     static final Set<String> CONTROL_KEYWORDS = new HashSet<>(Arrays.asList(
             "SET", "USE", "LOCK", "UNLOCK", "COMMIT", "ROLLBACK", "SAVEPOINT", "BEGIN", "START",
             "CALL", "EXEC", "EXECUTE", "KILL", "SHUTDOWN", "INSTALL", "UNINSTALL", "FLUSH"));
@@ -81,7 +82,9 @@ public class DbCli {
         System.out.flush();
     }
 
-    /** 显式 url 优先，否则按方言拼。 */
+    /**
+     * 显式 url 优先，否则按方言拼。
+     */
     static String resolveUrl(Map<String, Object> req, Dialect dialect) {
         String url = Support.str(req.get("url"), null);
         return url != null ? url : dialect.buildUrl(req);
@@ -215,14 +218,18 @@ public class DbCli {
         }
     }
 
-    /** 去掉注释与结尾分号，保留语句本体。 */
+    /**
+     * 去掉注释与结尾分号，保留语句本体。
+     */
     static String normalizeSql(String sql) {
         String stripped = maskLiterals(sql).trim();
         while (stripped.endsWith(";")) stripped = stripped.substring(0, stripped.length() - 1).trim();
         return stripped;
     }
 
-    /** 把字符串字面量与注释替换为空格，避免误判其中的关键字。 */
+    /**
+     * 把字符串字面量与注释替换为空格，避免误判其中的关键字。
+     */
     static String maskLiterals(String sql) {
         StringBuilder b = new StringBuilder();
         int i = 0;
@@ -277,7 +284,9 @@ public class DbCli {
         return count;
     }
 
-    /** 拆分标识符与关键字，忽略空白和标点。 */
+    /**
+     * 拆分标识符与关键字，忽略空白和标点。
+     */
     static List<String> tokens(String body) {
         List<String> out = new ArrayList<>();
         StringBuilder cur = new StringBuilder();
@@ -293,7 +302,9 @@ public class DbCli {
         return out;
     }
 
-    /** db_query 的只读预检：驱动 setReadOnly 可能不生效，必须在语句层面拦。 */
+    /**
+     * db_query 的只读预检：驱动 setReadOnly 可能不生效，必须在语句层面拦。
+     */
     static void checkReadOnly(String body, Dialect dialect) {
         List<String> toks = tokens(body);
         if (toks.isEmpty()) return;
@@ -312,7 +323,9 @@ public class DbCli {
         }
     }
 
-    /** 按首关键字分 ddl / control / dml：前两类在各驱动下可能是 0 或 -1，没有统一含义。 */
+    /**
+     * 按首关键字分 ddl / control / dml：前两类在各驱动下可能是 0 或 -1，没有统一含义。
+     */
     static String statementType(String sql) {
         List<String> toks = tokens(sql);
         if (toks.isEmpty()) return "dml";
@@ -328,7 +341,9 @@ public class DbCli {
         return list;
     }
 
-    /** 驱动抛出的无消息异常（如虚谷只读拦截的 NPE）补上可读说明。 */
+    /**
+     * 驱动抛出的无消息异常（如虚谷只读拦截的 NPE）补上可读说明。
+     */
     static SQLException enrich(SQLException e, String sql) {
         String msg = e.getMessage();
         if (msg != null && !msg.trim().isEmpty()) return e;
@@ -379,7 +394,9 @@ public class DbCli {
         out.put("truncated", truncated);
     }
 
-    /** 极简 JSON 解析/序列化，避免额外依赖。 */
+    /**
+     * 极简 JSON 解析/序列化，避免额外依赖。
+     */
     static class Json {
         static Object parse(String s) {
             P p = new P(s);

@@ -1,3 +1,12 @@
+/*
+ * @Author: Himmeltala
+ * @Date: 2026-12-13 03:57:57
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-19 11:38:19
+ * @FilePath: \plugins\browser\mcp\tools\lifecycle.mjs
+ * @Description: 实例启动、关闭与环境信息
+ */
+
 // 实例生命周期：启动、关闭与环境信息。
 
 import fs from 'node:fs'

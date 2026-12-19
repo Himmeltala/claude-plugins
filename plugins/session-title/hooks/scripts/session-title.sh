@@ -3,29 +3,12 @@
 # @Author: Himmeltala
 # @Date: 2026-11-18 14:55:27
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:52:41
+# @LastEditTime: 2026-12-19 11:39:07
 # @FilePath: \plugins\session-title\hooks\scripts\session-title.sh
 # @Description: 用户提交消息时回填并触发标题生成
 
-# UserPromptSubmit 钩子：把上一次在后台生成好的标题回填给会话，顺手决定要不要再生成一次。
-#
-# 为什么分前后台：生成标题要起一次模型调用，实测三秒上下。钩子是用户按下回车之后
-# 同步执行的，让它等这三秒就是把延迟直接加在提问上。所以这里只做三件事——读状态、
-# 回填、派活，都在毫秒级完成；调模型的活儿交给脱离父进程的 title-worker.sh，
-# 下一次提问自然就用上了新标题。代价是标题滞后一轮，这是拿延迟换来的。
-#
-# 为什么不用 custom-title 记录有没有来判断用户手动改过名：钩子设置的标题，Claude Code
-# 同样写成 custom-title，两条记录在 transcript 里无法区分。只能拿文件里最后一条
-# custom-title 和自己上次回填的值比，不相等才算手动改，改了以后本会话永久停手。
-# 首次运行、缓存又被清过的情况下，旧标题会被当成手动设置——宁可停手也不覆盖用户。
-#
-# 唯一的例外是建会话时继承来的标题：/clear 或从已有会话续开时，Claude Code 把当前标题
-# 写进新文件的第一条记录，新会话一出生命字就和旁边那个会话一样。那不是用户改的，
-# 认出来以后照常生成自己的标题，免得两个会话永远同名。
-#
-# 只有用户亲自提交的消息才排期：loop、定时唤醒、peer 消息这类注入轮次不触发重命名。
-#
-# 任何异常一律放行：钩子只做锦上添花，自身出故障时绝不能堵住用户的提问。
+# UserPromptSubmit 钩子：回填上次生成的标题，并按间隔派后台 worker 生成下一次标题。
+# 钩子只做状态读写，模型调用异步执行；任何异常一律放行，避免堵住用户提问。
 
 set -uo pipefail
 
@@ -33,7 +16,7 @@ set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/hook-common.sh"
 
 main() {
-  # 后台 worker 跑的是 claude -p，会重新触发本钩子，靠这个环境变量在第一步退掉
+  # 后台 worker 跑的是 claude -p，会重新触发本钩子，靠这个环境变量直接退出
   [ "${CLAUDE_SESSION_TITLE_WORKER:-}" = "1" ] && exit 0
   [ "${SESSION_NAMING_OFF:-}" = "1" ] && exit 0
 
@@ -106,10 +89,8 @@ main() {
   state_set "$state" counter 0
   state_set "$state" last_run "$now"
 
-  # 脱离父进程：钩子退出后 worker 继续跑，输出全部丢弃，不污染钩子的 stdout。
-  # 重定向要加在整个子 shell 上：只写在 nohup 那一层的话，包着 `cd &&` 的那层子 shell
-  # 仍握着钩子的 stdout 管道，调用方要等 worker 跑完才读到 EOF，等于同步执行。
-  # 项目名在这里算好传进去：worker 会把工作目录切到数据目录，自己取不到项目名。
+  # 脱离父进程启动 worker，重定向加在整个子 shell 上，避免子 shell 持有钩子 stdout 管道。
+  # 项目名在这里算好传入，worker 会把工作目录切到数据目录。
   local project
   project=$(project_name "${cwd:-$PWD}")
   ( cd "$DATA_DIR" && exec env CLAUDE_SESSION_TITLE_WORKER=1 \

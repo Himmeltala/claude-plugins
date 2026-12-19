@@ -1,3 +1,12 @@
+/*
+ * @Author: Himmeltala
+ * @Date: 2026-12-13 03:57:57
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-19 11:38:19
+ * @FilePath: \plugins\browser\mcp\tools\storage.mjs
+ * @Description: cookie、localStorage 与登录态存取
+ */
+
 // 登录态与 cookie：保存、加载、写入 localStorage/sessionStorage。
 
 import fsp from 'node:fs/promises'

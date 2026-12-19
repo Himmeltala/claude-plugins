@@ -1,3 +1,12 @@
+/*
+ * @Author: Himmeltala
+ * @Date: 2026-12-13 03:57:57
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-19 11:39:07
+ * @FilePath: \plugins\browser\mcp\core\manager.mjs
+ * @Description: 浏览器进程、CDP 连接与实例生命周期管理
+ */
+
 // 浏览器进程、CDP 连接与实例生命周期的唯一所有者。
 // 持有可变状态；工具模块按依赖注入拿到本对象，不直接持有进程或 WebSocket。
 
@@ -26,7 +35,7 @@ export function createBrowserManager() {
   const frameOwner = new Map()
   const downloadOwner = new Map()
 
-  // 通道断开时回收全部未结算命令，避免调用方永久挂起。
+  // 通道断开时回收全部未结算命令，避免调用永久挂起。
   function failPending(err) {
     for (const { rej } of pending.values()) rej(err)
     pending.clear()

@@ -3,21 +3,12 @@
 # @Author: Himmeltala
 # @Date: 2026-11-18 14:55:27
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:52:41
+# @LastEditTime: 2026-12-19 11:38:19
 # @FilePath: \plugins\session-title\hooks\scripts\title-worker.sh
 # @Description: 后台调用 claude 生成会话标题
 
-# 在后台概括当前会话，把标题写进状态文件的 pending 字段，等下一次提问由钩子回填。
-#
-# 由 session-title.sh 脱离父进程拉起，用完即退。整个流程只有三步：从 transcript 取一段
-# 对话、交给一次无状态的 claude -p 调用、清理返回值。
-#
-# --no-session-persistence：这次调用不该在 ~/.claude/projects 下留下会话记录。
-# 工作目录切到插件自己的数据目录：换个空目录，项目级的 CLAUDE.md 与设置就进不来，
-# 概括只看对话本身。
-# CLAUDE_SESSION_TITLE_WORKER=1 传给子进程，让子进程里的同一个钩子立刻退掉，不会递归。
-#
-# 任何异常一律静默退出并留着旧标题：标题是锦上添花，不值得弹错误。
+# 后台概括当前会话，将标题写入状态文件的 pending 字段，供下一次提问回填。
+# 无状态调用 claude -p，工作目录切到数据目录以隔离项目上下文；任何异常静默退出。
 
 set -uo pipefail
 

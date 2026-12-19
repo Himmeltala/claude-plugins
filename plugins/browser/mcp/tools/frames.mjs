@@ -1,3 +1,12 @@
+/*
+ * @Author: Himmeltala
+ * @Date: 2026-12-13 03:57:57
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-19 11:38:19
+ * @FilePath: \plugins\browser\mcp\tools\frames.mjs
+ * @Description: iframe 列表、进入与退出
+ */
+
 // iframe 列表、进入与退出。
 
 export function createFrameTools(manager) {

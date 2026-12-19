@@ -1,3 +1,12 @@
+/*
+ * @Author: Himmeltala
+ * @Date: 2026-12-13 03:57:57
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-19 11:38:19
+ * @FilePath: \plugins\browser\mcp\tools\index.mjs
+ * @Description: 工具模块装配与实例分发
+ */
+
 // 工具装配：把各能力模块与协议定义组装成注册表与分发函数。
 
 import { resolveInstanceId } from '../core/config.mjs'

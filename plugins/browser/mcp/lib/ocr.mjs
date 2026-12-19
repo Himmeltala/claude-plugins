@@ -1,3 +1,12 @@
+/*
+ * @Author: Himmeltala
+ * @Date: 2026-12-13 03:57:57
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-19 11:38:19
+ * @FilePath: \plugins\browser\mcp\lib\ocr.mjs
+ * @Description: 调用本机 tesseract 识别图片文字
+ */
+
 // 本地图片文字识别：调用 tesseract，参数走数组，不经 shell。
 
 import { spawn } from 'node:child_process'

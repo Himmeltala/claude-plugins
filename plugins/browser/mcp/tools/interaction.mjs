@@ -1,3 +1,12 @@
+/*
+ * @Author: Himmeltala
+ * @Date: 2026-12-13 03:57:57
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-19 11:38:19
+ * @FilePath: \plugins\browser\mcp\tools\interaction.mjs
+ * @Description: 点击、输入、下拉、悬停与文件上传
+ */
+
 // 点击、输入、下拉、悬停与文件上传。
 
 import { DEEP_FNS, PAGE_NORM_EXPR } from '../core/page-expr.mjs'

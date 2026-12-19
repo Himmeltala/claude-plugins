@@ -3,35 +3,19 @@
 # @Author: Himmeltala
 # @Date: 2026-09-23 18:37:49
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:52:41
+# @LastEditTime: 2026-12-19 11:38:19
 # @FilePath: \plugins\commit-guard\hooks\scripts\svn-commit-guard.sh
 # @Description: svn 提交钩子拦截校验
 
-# PreToolUse 闸门，管两件事：
-#   1. 提交信息必须是一行，且带规定的类型前缀
-#   2. 工作副本落后于服务器、或存在未解决冲突时，拦下 `svn commit`
-#
-# 除此之外不管：回滚、历史等用法不干预。
-#
-# 判定依据是一次 `svn status --xml -u`，两个元素都是实测确认的：
-#   item="conflicted"  有未解决冲突，含树冲突
-#   <repos-status>     工作副本落后于服务器。本地 add / delete / 改内容都不产生该元素，
-#                      所以拿它当落后判据不会误拦正常提交。
-#
-# 服务器不可达时退化成只查本地冲突，冲突判定不依赖网络。
-#
-# 任何异常一律放行：不是 Bash 调用、JSON 解析失败、目标不是工作副本、svn 报错。
-#
-# 依赖 python3 或 jq 任一个来解析钩子输入；两者都没有时静默放行。
+# PreToolUse 闸门：提交信息必须单行并带类型前缀；工作副本落后或存在未解决冲突时拦下 svn commit。
+# 落后与冲突读 svn status --xml -u；服务器不可达时只查本地冲突；钩子异常一律放行。
 
 set -uo pipefail
 
 # shellcheck source=guard-common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/guard-common.sh"
 
-# 找出命令行里真正执行 svn 提交的那一段，找到就打印出来。
-# 先按 ; && || | 切段，再看每段是否以 svn 开头且带 commit / ci 参数——
-# 这样 `echo "svn commit"`、注释里的字样、日志里搜 commit 都不会误判。
+# 找出命令行中真正执行 svn commit/ci 的片段：按 ; && || | 切段并匹配 svn 参数，避免误判字符串或注释。
 find_commit_segment() {
   local cmd="$1" seg trimmed
   while IFS= read -r seg; do

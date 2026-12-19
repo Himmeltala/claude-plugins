@@ -3,14 +3,12 @@
 # @Author: Himmeltala
 # @Date: 2026-09-28 13:13:19
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:52:41
+# @LastEditTime: 2026-12-19 11:38:19
 # @FilePath: \plugins\commit-guard\tests\git-commit-guard.test.sh
 # @Description: git 提交护栏的测试
 
-# git-commit-guard.sh 的验收测试。每次跑都重建 /tmp/gitguard 下的临时仓库，
-# 造出「落后远端」「与远端分叉」「本地领先」等真实状态，不碰任何真实工作副本。
-#
-# 用法（在插件根目录下）：bash tests/git-commit-guard.test.sh hooks/scripts/git-commit-guard.sh
+# 验收测试：重建 /tmp/gitguard 下临时仓库，模拟落后、分叉与领先状态，不碰真实工作副本。
+# 用法：bash tests/git-commit-guard.test.sh hooks/scripts/git-commit-guard.sh
 
 set -uo pipefail
 

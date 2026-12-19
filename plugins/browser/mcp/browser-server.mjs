@@ -1,4 +1,13 @@
 #!/usr/bin/env node
+/*
+ * @Author: Himmeltala
+ * @Date: 2026-12-02 09:17:00
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-19 11:38:19
+ * @FilePath: \plugins\browser\mcp\browser-server.mjs
+ * @Description: MCP 服务入口：装配 manager、工具注册表与协议
+ */
+
 // MCP 入口：只负责装配 manager、工具注册表与协议，不承载具体工具逻辑。
 
 import process from 'node:process'

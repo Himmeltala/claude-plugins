@@ -3,14 +3,12 @@
 # @Author: Himmeltala
 # @Date: 2026-09-23 18:37:49
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:52:41
+# @LastEditTime: 2026-12-19 11:38:19
 # @FilePath: \plugins\commit-guard\tests\svn-commit-guard.test.sh
 # @Description: svn 提交护栏的测试
 
-# svn-commit-guard.sh 的验收测试。每次跑都重建 /tmp/svnguard 下的临时版本库，
-# 造出「落后服务器」「冲突未解决」等真实状态，不碰任何真实工作副本。
-#
-# 用法（在插件根目录下）：bash tests/svn-commit-guard.test.sh hooks/scripts/svn-commit-guard.sh
+# 验收测试：重建 /tmp/svnguard 下临时版本库，模拟落后与冲突状态，不碰真实工作副本。
+# 用法：bash tests/svn-commit-guard.test.sh hooks/scripts/svn-commit-guard.sh
 
 set -uo pipefail
 

@@ -1,11 +1,11 @@
 # @Author: Himmeltala
 # @Date: 2026-12-04 10:09:41
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:52:41
+# @LastEditTime: 2026-12-19 11:39:07
 # @FilePath: \plugins\office\tests\run_new_tests.py
 # @Description: 用命令行工具跑一遍新增场景并保存输出。
 
-# 针对 v0.6.0 新增/修复行为的定向测试。
+# 定向测试新增与修复行为。
 import json
 import shutil
 import subprocess

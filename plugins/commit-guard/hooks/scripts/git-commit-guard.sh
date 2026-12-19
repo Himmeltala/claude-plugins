@@ -3,23 +3,12 @@
 # @Author: Himmeltala
 # @Date: 2026-09-28 13:13:19
 # @LastEditors: Himmeltala
-# @LastEditTime: 2026-12-07 21:52:41
+# @LastEditTime: 2026-12-19 11:38:19
 # @FilePath: \plugins\commit-guard\hooks\scripts\git-commit-guard.sh
 # @Description: git 提交钩子拦截校验
 
-# PreToolUse 闸门，管两件事：
-#   1. 提交信息必须是一行，且带规定的类型前缀
-#   2. 本地落后或分叉于远端时，拦下 `git commit` 与 `git push`
-#
-# 除此之外不管：分支、撤销、回滚等用法不干预。
-#
-# 落后判定用 `git ls-remote` 而不是 `git fetch`：ls-remote 只读远端引用，不改本地
-# 任何状态，钩子不动工作副本这条底线不破。远端不可达（离线、无凭据）或没有上游时
-# 判定不了，放行。
-#
-# 任何异常一律放行：不是 Bash 调用、JSON 解析失败、目标不是 git 仓库、git 报错。
-#
-# 依赖 python3 或 jq 任一个来解析钩子输入；两者都没有时静默放行。
+# PreToolUse 闸门：提交信息必须单行并带类型前缀；本地落后或分叉时拦下 commit 与 push。
+# 落后用只读的 git ls-remote 判定；无法判定或钩子异常时一律放行。
 
 set -uo pipefail
 

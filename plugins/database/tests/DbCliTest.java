@@ -9,7 +9,9 @@ import java.util.Map;
 import javax.sql.rowset.serial.SerialBlob;
 import javax.sql.rowset.serial.SerialClob;
 
-/** DbCli / Dialect 纯函数自测，不连数据库。 */
+/**
+ * DbCli / Dialect 纯函数自测，不连数据库。
+ */
 public class DbCliTest {
     public static void main(String[] args) throws Exception {
         Map<String, Object> req = new LinkedHashMap<>();

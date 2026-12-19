@@ -1,3 +1,12 @@
+/*
+ * @Author: Himmeltala
+ * @Date: 2026-12-13 03:57:57
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-19 11:38:19
+ * @FilePath: \plugins\browser\mcp\tools\runtime.mjs
+ * @Description: 下载等待与弹窗策略
+ */
+
 // 下载等待与弹窗策略。
 
 import { sleep } from '../core/config.mjs'

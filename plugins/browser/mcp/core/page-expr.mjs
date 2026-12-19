@@ -1,3 +1,12 @@
+/*
+ * @Author: Himmeltala
+ * @Date: 2026-12-13 03:57:57
+ * @LastEditors: Himmeltala
+ * @LastEditTime: 2026-12-19 11:38:19
+ * @FilePath: \plugins\browser\mcp\core\page-expr.mjs
+ * @Description: 注入页面的公共 DOM 表达式片段
+ */
+
 // 注入到页面里的公共表达式片段：只含字符串常量，不依赖 Node 状态。
 
 // 页面内共用的空白归一化，多处定位逻辑复用同一份实现。
