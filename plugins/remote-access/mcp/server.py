@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import signal
 import sys
 import time
 import traceback
@@ -17,8 +18,8 @@ import log
 import remote_tools
 from common import ParamError
 
-DEFAULT_PROTOCOL = "2024-11-05"
-SUPPORTED_PROTOCOLS = {DEFAULT_PROTOCOL}
+DEFAULT_PROTOCOL = "2025-06-18"
+SUPPORTED_PROTOCOLS = {"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}
 
 
 def _server_info() -> dict:
@@ -44,10 +45,16 @@ def _error(request_id, code: int, message: str) -> dict:
 def handle_request(request: dict):
     if not isinstance(request, dict):
         return _error(None, -32600, "请求必须是 JSON 对象")
+    if request.get("jsonrpc") != "2.0":
+        return _error(None, -32600, "jsonrpc 必须是 2.0")
     if "id" not in request:
         return None
     request_id = request.get("id")
+    if request_id is not None and (isinstance(request_id, bool) or not isinstance(request_id, (str, int, float))):
+        return _error(None, -32600, "id 必须是字符串、数字或 null")
     method = request.get("method")
+    if not isinstance(method, str) or not method:
+        return _error(request_id, -32600, "method 必须是非空字符串")
     raw_params = request.get("params")
     if raw_params is not None and not isinstance(raw_params, dict):
         return _error(request_id, -32602, "params 必须是对象")
@@ -138,20 +145,34 @@ def handle_request(request: dict):
     return _error(request_id, -32601, f"未知方法：{method}")
 
 
+def _shutdown(*_args):
+    raise SystemExit(0)
+
+
 def main() -> None:
-    for line in sys.stdin:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            request = json.loads(line)
-        except json.JSONDecodeError:
-            response = _error(None, -32700, "JSON 解析失败")
-        else:
-            response = handle_request(request)
-        if response is not None:
-            sys.stdout.write(json.dumps(response, ensure_ascii=False) + "\n")
-            sys.stdout.flush()
+    signal.signal(signal.SIGINT, _shutdown)
+    signal.signal(signal.SIGTERM, _shutdown)
+    try:
+        for line in sys.stdin:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                request = json.loads(line)
+            except json.JSONDecodeError:
+                response = _error(None, -32700, "JSON 解析失败")
+            else:
+                try:
+                    response = handle_request(request)
+                except Exception as exc:
+                    traceback.print_exc(file=sys.stderr)
+                    request_id = request.get("id") if isinstance(request, dict) else None
+                    response = _error(request_id, -32603, str(exc))
+            if response is not None:
+                sys.stdout.write(json.dumps(response, ensure_ascii=False) + "\n")
+                sys.stdout.flush()
+    except (KeyboardInterrupt, BrokenPipeError):
+        pass
 
 
 if __name__ == "__main__":

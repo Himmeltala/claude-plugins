@@ -40,12 +40,12 @@ reference 目录：本技能目录下 references/<语言>.md
 
 ## 一键脚本
 
-补头、更新头不要手写脚本，用插件根 `cli/header_comment.py`（技能目录上两级）。
+补头、更新头不要手写脚本，用 `${CLAUDE_PLUGIN_ROOT}/cli/header_comment.py`。
 
 ```bash
-python3 <插件根>/cli/header_comment.py apply --json '{"paths":["src"],"dryRun":true}'
-python3 <插件根>/cli/header_comment.py list
-python3 <插件根>/cli/header_comment.py schema apply
+python3 ${CLAUDE_PLUGIN_ROOT}/cli/header_comment.py apply --json '{"paths":["src"],"dryRun":true}'
+python3 ${CLAUDE_PLUGIN_ROOT}/cli/header_comment.py list
+python3 ${CLAUDE_PLUGIN_ROOT}/cli/header_comment.py schema apply
 ```
 
 参数用 `--json '<JSON>'`、`--args-file <文件>`，或不传时从 stdin 读。成功写 JSON 到 stdout；`--pretty` 格式化输出。退出码 0 成功、2 参数或环境错误、1 执行错误，错误写 stderr。

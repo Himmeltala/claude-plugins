@@ -604,13 +604,19 @@ class TestProtocol(unittest.TestCase):
             "params": {"protocolVersion": "2025-06-18", "capabilities": {},
                        "clientInfo": {"name": "test", "version": "0"}},
         })
-        self.assertEqual(init["result"]["protocolVersion"], "2024-11-05")
+        self.assertEqual(init["result"]["protocolVersion"], "2025-06-18")
         same = rpc(self.proc, {
             "jsonrpc": "2.0", "id": 6, "method": "initialize",
             "params": {"protocolVersion": "2024-11-05", "capabilities": {},
                        "clientInfo": {"name": "test", "version": "0"}},
         })
         self.assertEqual(same["result"]["protocolVersion"], "2024-11-05")
+        fallback = rpc(self.proc, {
+            "jsonrpc": "2.0", "id": 61, "method": "initialize",
+            "params": {"protocolVersion": "1999-01-01", "capabilities": {},
+                       "clientInfo": {"name": "test", "version": "0"}},
+        })
+        self.assertEqual(fallback["result"]["protocolVersion"], "2025-06-18")
 
     def test_unknown_tool_is_protocol_error(self):
         resp = rpc(self.proc, {"jsonrpc": "2.0", "id": 7, "method": "tools/call",

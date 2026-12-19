@@ -5,7 +5,7 @@ description: 通用浏览器操作（无头或有头）：启动 Chromium、导�
 
 # 浏览器操作
 
-MCP 服务名 `chromium`，工具前缀 `browser_`。一个 MCP 服务共用一个 Chromium 进程；`browser_launch` 新建隔离实例并返回 `instanceId`，后续调用带上它。工具失败看 `isError` 与 `content`，不要只看业务字段。
+MCP 服务名 `chromium`，工具全名是 `mcp__plugin_browser_chromium__<工具名>`，下文用服务器原始工具名（如 `browser_launch`）。一个 MCP 服务共用一个 Chromium 进程；`browser_launch` 新建隔离实例并返回 `instanceId`，后续调用带上它。工具失败看 `isError` 与 `content`，不要只看业务字段。
 
 ## 基本流程
 

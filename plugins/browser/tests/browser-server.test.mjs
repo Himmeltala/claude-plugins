@@ -83,6 +83,7 @@ test('文档只引用已注册工具', () => {
   const names = new Set(registry.map((t) => t.name))
   for (const file of ['README.md', 'skills/headless-browser/SKILL.md']) {
     const text = fs.readFileSync(path.join(pluginRoot, file), 'utf8')
+      .replaceAll('mcp__plugin_browser_chromium__', '')
     for (const m of text.matchAll(/browser_[a-z_]+/g)) {
       assert.ok(names.has(m[0]), `${file} 引用了未注册工具 ${m[0]}`)
     }

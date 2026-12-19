@@ -84,6 +84,8 @@ claude plugin install remote-access@himmeltala-claude-plugins
 
 也可用 `REMOTE_ACCESS_CONFIG` 指定其他配置文件路径。
 
+Claude Code 中插件 MCP 工具全名是 `mcp__plugin_remote-access_remote__<工具名>`，下表使用服务器原始工具名。
+
 ## 工具
 
 | 工具 | 用途 |

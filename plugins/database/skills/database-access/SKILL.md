@@ -9,12 +9,12 @@ description: 通过命令行工具连接 MySQL 或虚谷数据库，执行查询
 
 ## 调用方式
 
-技能目录上两级是插件根，脚本在 `<插件根>/cli/db.py`。
+脚本在 `${CLAUDE_PLUGIN_ROOT}/cli/db.py`。
 
 ```bash
-python3 <插件根>/cli/db.py list
-python3 <插件根>/cli/db.py schema query
-python3 <插件根>/cli/db.py query --json '{"host":"127.0.0.1","port":3306,"database":"app","user":"root","passwordEnv":"DB_PASS","sql":"SELECT 1"}'
+python3 ${CLAUDE_PLUGIN_ROOT}/cli/db.py list
+python3 ${CLAUDE_PLUGIN_ROOT}/cli/db.py schema query
+python3 ${CLAUDE_PLUGIN_ROOT}/cli/db.py query --json '{"host":"127.0.0.1","port":3306,"database":"app","user":"root","passwordEnv":"DB_PASS","sql":"SELECT 1"}'
 ```
 
 参数用 `--json '<JSON>'`、`--args-file <文件>`，或不传时从 stdin 读。成功写 JSON 到 stdout；`--pretty` 格式化输出。退出码 0 成功、2 参数或环境错误、1 执行错误，错误写 stderr。

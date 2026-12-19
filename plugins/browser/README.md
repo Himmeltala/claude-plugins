@@ -64,6 +64,8 @@ mcp/
 - `browser_close` 传 `instanceId` 只关该实例，`all: true` 关闭全部并结束 Chromium 进程；关闭实例会立即中止其未完成的调用。
 - `port` 只在创建进程时生效，进程已存在时忽略。
 
+Claude Code 中插件 MCP 工具全名是 `mcp__plugin_browser_chromium__<工具名>`，下表使用服务器原始工具名。
+
 ## 工具
 
 | 类别 | 工具 |

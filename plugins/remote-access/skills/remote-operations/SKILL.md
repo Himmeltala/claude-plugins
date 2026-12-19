@@ -136,7 +136,7 @@ Linux：xfreerdp /v:10.0.0.12 /u:administrator /p:<密码> /f
 
 ## 命令截图（证据）
 
-把执行过的命令与返回做成终端面板截图时，用 `<插件根>/cli/command_shot.py` 生成 HTML，再由浏览器插件截图。一条命令一张图，只放 `remote_exec` 的真实 `command`、`stdout`、`stderr`；默认提示符 `root@linux:~#`，不遮内容，不加窗口标题栏与说明文字。规格与流程见 `references/command-screenshot.md`。
+把执行过的命令与返回做成终端面板截图时，用 `${CLAUDE_PLUGIN_ROOT}/cli/command_shot.py` 生成 HTML，再由浏览器插件截图。一条命令一张图，只放 `remote_exec` 的真实 `command`、`stdout`、`stderr`；默认提示符 `root@linux:~#`，不遮内容，不加窗口标题栏与说明文字。规格与流程见 `references/command-screenshot.md`。
 
 ## 安全
 
