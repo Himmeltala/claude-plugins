@@ -15,7 +15,7 @@
 ## 流程
 
 1. 用 `remote_exec` 执行命令，记录 `command`、`stdout`、`stderr`。
-2. 用 `<插件根>/cli/command_shot.py render` 生成 HTML（JSON 规格见下）。
+2. 用 `${CLAUDE_PLUGIN_ROOT}/cli/command_shot.py render` 生成 HTML（JSON 规格见下）。
 3. 用浏览器插件打开 `file://...html`。
 4. 整页截图保存 PNG。
 5. 上传或嵌入时每张图单独引用。
@@ -37,7 +37,7 @@ Windows 与 PowerShell 用 `prompt` 覆盖，例如 `C:\Users\Administrator>`、
 ## 示例
 
 ```bash
-python3 <插件根>/cli/command_shot.py render --json '{
+python3 ${CLAUDE_PLUGIN_ROOT}/cli/command_shot.py render --json '{
   "command": "df -h",
   "stdout": "Filesystem      Size  Used Avail Use% Mounted on\n/dev/sda1        40G   12G   26G  32% /\n",
   "prompt": "root@linux:~#",
@@ -45,4 +45,4 @@ python3 <插件根>/cli/command_shot.py render --json '{
 }'
 ```
 
-样式模板见 `<插件根>/cli/command_shot_template.html`，可直接改成其他字段。
+样式模板见 `${CLAUDE_PLUGIN_ROOT}/cli/command_shot_template.html`，可直接改成其他字段。

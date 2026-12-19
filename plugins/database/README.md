@@ -88,7 +88,7 @@ python3 cli/db_query_shot.py render --json '{"tab":"demo_table @demo_db (127.0.0
 
 ## 实现
 
-- CLI：`cli/db.py`（Python，无 MCP 依赖）
+- CLI：`cli/db.py`（Python）
 - 脱敏：`cli/mask.py` 在 Python 层按列名改写结果，jar 原样输出
 - JDBC 桥：`tools/DbCli.jar`
   - `tools/DbCli.java`：协议、执行、结果输出

@@ -21,7 +21,7 @@ Word、Excel 与 PDF 命令行工具。提供基础接口，避免每次为写�
 - Pillow（保留 xlsx 图片时需要）
 - pdfplumber 0.11.11（PDF 抽取，自动带 pdfminer.six）
 
-不需要 MCP SDK。安装前先确认依赖：
+安装前先确认依赖：
 
 ```bash
 python3 -c "import docx, openpyxl, PIL, pdfplumber; print('ok')"
@@ -91,7 +91,7 @@ cli/
 
 - `registry.py` 是命令清单唯一事实源。增删命令后，同步 README 与三个 SKILL.md 的表格。
 - 入口固定为 `cli/office.py`。`cli/` 内用顶层导入（如 `import common`），依赖脚本目录进入 `sys.path`；不要从其他位置导入，也不要移动入口。
-- 写入后的验证由调用方读回完成，服务端不缓存文档内容。
+- 写入后的验证由调用方读回完成，不缓存文档内容。
 
 ## 日志
 

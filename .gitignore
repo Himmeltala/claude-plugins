@@ -1,5 +1,2 @@
 __pycache__/
 *.pyc
-plugins/office/tests/out/
-plugins/office/tests/out_new/
-plugins/office/tests/samples/

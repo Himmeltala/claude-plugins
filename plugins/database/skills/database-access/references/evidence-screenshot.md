@@ -20,10 +20,10 @@
 
 ## 生成器
 
-`<插件根>/cli/db_query_shot.py`，参数用 `--json '<JSON>'` 或 `--args-file <文件>`，成功返回 `{"ok": true, "out": "...html"}`：
+`${CLAUDE_PLUGIN_ROOT}/cli/db_query_shot.py`，参数用 `--json '<JSON>'` 或 `--args-file <文件>`，成功返回 `{"ok": true, "out": "...html"}`：
 
 ```bash
-python3 -I <插件根>/cli/db_query_shot.py render --json '{"tab":"demo_table @demo_db (127.0.0.1:3306)","columns":["category","status","ref_id","COUNT(*)"],"rows":[[1,1,1001,20]],"mark":0,"out":"/tmp/query.html"}'
+python3 -I ${CLAUDE_PLUGIN_ROOT}/cli/db_query_shot.py render --json '{"tab":"demo_table @demo_db (127.0.0.1:3306)","columns":["category","status","ref_id","COUNT(*)"],"rows":[[1,1,1001,20]],"mark":0,"out":"/tmp/query.html"}'
 ```
 
 spec 示例：
@@ -38,4 +38,4 @@ spec 示例：
 }
 ```
 
-样式模板见 `<插件根>/cli/db_query_shot_template.html`，可直接改成其他字段。
+样式模板见 `${CLAUDE_PLUGIN_ROOT}/cli/db_query_shot_template.html`，可直接改成其他字段。
