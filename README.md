@@ -17,6 +17,12 @@ Claude Code 插件市场。八个插件，覆盖规范约束、版本控制、�
 
 每个插件目录下的 `README.md` 统一按「组件、安装、使用」组织，工具细节与边界写在后半段。
 
+## 文档
+
+- [Claude MCP 定义](docs/claude-mcp.md)：传输方式、作用域、配置格式、插件接入与协议要求
+- [Claude 插件定义](docs/claude-plugins.md)：插件目录、清单字段、插件市场与组件约定
+- [Claude 技能定义](docs/claude-skills.md)：技能目录、SKILL.md 格式、触发调用与编写约定
+
 ## 安装
 
 市场源是 GitHub 上的 `Himmeltala/claude-plugins` 仓库，市场名 `himmeltala-claude-plugins`：
