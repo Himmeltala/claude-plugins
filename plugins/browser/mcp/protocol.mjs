@@ -7,8 +7,8 @@
  * @Description: MCP JSON-RPC 协议层：生命周期协商、参数校验、请求分发与错误分类
  */
 
-export const DEFAULT_PROTOCOL = '2024-11-05'
-export const SUPPORTED_PROTOCOLS = new Set([DEFAULT_PROTOCOL])
+export const DEFAULT_PROTOCOL = '2025-06-18'
+export const SUPPORTED_PROTOCOLS = new Set(['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25'])
 
 // 参数校验失败：MCP 规范把 Invalid arguments 列为协议错误，回 JSON-RPC -32602。
 export class ParamError extends Error {}
@@ -51,6 +51,7 @@ export function createProtocol({ tools, serverInfo, callTool }) {
 
   async function call(id, params) {
     const name = params.name
+    if (typeof name !== 'string' || !name) return fail(id, -32602, '缺少参数 name')
     const tool = byName.get(name)
     if (!tool) return fail(id, -32602, `未知工具：${name}`)
     let args
@@ -70,8 +71,11 @@ export function createProtocol({ tools, serverInfo, callTool }) {
 
   async function handle(msg) {
     if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return fail(null, -32600, '请求必须是 JSON 对象')
+    if (msg.jsonrpc !== '2.0') return fail(null, -32600, 'jsonrpc 必须是 2.0')
     if (!('id' in msg)) return null
     const id = msg.id
+    if (id !== null && typeof id !== 'string' && typeof id !== 'number') return fail(null, -32600, 'id 必须是字符串、数字或 null')
+    if (typeof msg.method !== 'string' || !msg.method) return fail(id, -32600, 'method 必须是非空字符串')
     const rawParams = msg.params
     if (rawParams !== undefined && rawParams !== null && (typeof rawParams !== 'object' || Array.isArray(rawParams))) {
       return fail(id, -32602, 'params 必须是对象')
@@ -88,14 +92,18 @@ export function createProtocol({ tools, serverInfo, callTool }) {
     return fail(id, -32601, `未知方法：${msg.method}`)
   }
 
-  function handleLine(line) {
+  async function handleLine(line) {
     let msg
     try {
       msg = JSON.parse(line)
     } catch {
-      return Promise.resolve(fail(null, -32700, 'JSON 解析失败'))
+      return fail(null, -32700, 'JSON 解析失败')
     }
-    return handle(msg)
+    try {
+      return await handle(msg)
+    } catch (e) {
+      return fail(msg && typeof msg === 'object' && 'id' in msg ? msg.id : null, -32603, e?.message || String(e))
+    }
   }
 
   return { handle, handleLine }

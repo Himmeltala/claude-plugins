@@ -35,16 +35,16 @@ const request = (id, method, params) => ({ jsonrpc: '2.0', id, method, params })
 
 test('initialize：客户端版本不受支持时返回服务端版本', async () => {
   const p = makeProtocol()
-  const resp = await p.handle(request(1, 'initialize', { protocolVersion: '2025-06-18' }))
-  assert.equal(resp.result.protocolVersion, '2024-11-05')
+  const resp = await p.handle(request(1, 'initialize', { protocolVersion: '1999-01-01' }))
+  assert.equal(resp.result.protocolVersion, '2025-06-18')
   assert.deepEqual(resp.result.capabilities, { tools: {} })
   assert.deepEqual(resp.result.serverInfo, serverInfo)
 })
 
 test('initialize：客户端版本受支持时原样返回', async () => {
   const p = makeProtocol()
-  const resp = await p.handle(request(1, 'initialize', { protocolVersion: '2024-11-05' }))
-  assert.equal(resp.result.protocolVersion, '2024-11-05')
+  const resp = await p.handle(request(1, 'initialize', { protocolVersion: '2025-06-18' }))
+  assert.equal(resp.result.protocolVersion, '2025-06-18')
 })
 
 test('ping 与 tools/list', async () => {

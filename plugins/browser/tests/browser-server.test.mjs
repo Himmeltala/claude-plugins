@@ -13,7 +13,10 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { annotateMarks, isPortFreeAll, planCrop, registry, resolveInstanceId, status, symbols } from '../mcp/browser-server.mjs'
+import { registry } from '../mcp/browser-server.mjs'
+import { isPortFreeAll, resolveInstanceId } from '../mcp/core/config.mjs'
+import { annotateMarks, planCrop, symbols } from '../mcp/lib/marks.mjs'
+import { status } from '../mcp/lib/result.mjs'
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 

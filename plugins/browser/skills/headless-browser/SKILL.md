@@ -1,15 +1,15 @@
 ---
 name: headless-browser
-description: 通用无头浏览器操作：启动 Chromium、导航、点击、输入、选择下拉、翻页、等待、截图、滚动、上传文件、写入浏览器存储。适用于任意 Web 页面与组件库。
+description: 通用浏览器操作（无头或有头）：启动 Chromium、导航、点击、输入、选择下拉、翻页、等待、截图、滚动、上传文件、写入浏览器存储。适用于任意 Web 页面与组件库。
 ---
 
-# 无头浏览器操作
+# 浏览器操作
 
 MCP 服务名 `chromium`，工具前缀 `browser_`。一个 MCP 服务共用一个 Chromium 进程；`browser_launch` 新建隔离实例并返回 `instanceId`，后续调用带上它。工具失败看 `isError` 与 `content`，不要只看业务字段。
 
 ## 基本流程
 
-1. `browser_launch`：新建实例，默认 1440×900，可传 `storage` 载入登录态。
+1. `browser_launch`：新建实例，默认 1440×900、无头；传 `headless: false` 启动有头，需要 `DISPLAY` 或 `WAYLAND_DISPLAY`。可传 `storage` 载入登录态。
 2. `browser_navigate`：可传 `readyText` 等关键文字，`readyTextFound: false` 表示等待超时；慢页面传 `timeoutMs`，超时停止加载并返回 `timedOut: true`。
 3. 操作：`browser_click`、`browser_type`、`browser_select`、`browser_next_page`。元素未找到时 `ok: false`、`found: false`。
 4. 等结果：`browser_wait_for`，再 `browser_screenshot`。
@@ -22,6 +22,7 @@ MCP 服务名 `chromium`，工具前缀 `browser_`。一个 MCP 服务共用一�
 - 登录态各自 `browser_load_storage`，互不覆盖。
 - 不同实例并行执行，同一实例内串行，不要在同一实例上并发操作。
 - 关闭实例会立刻中止该实例未完成的调用，其他实例不受影响。
+- 有头与无头是进程级参数，同一进程内不能混用；切换模式先 `browser_close({ all: true })` 再重新 launch。
 
 ## 定位
 

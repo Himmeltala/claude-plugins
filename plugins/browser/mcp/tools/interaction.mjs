@@ -2,9 +2,7 @@
 
 import { DEEP_FNS, PAGE_NORM_EXPR } from '../core/page-expr.mjs'
 import { sleep } from '../core/config.mjs'
-
-// 操作结果统一带 ok / found；页面脚本直接给出 code 与 ok，result 保留原取值。
-const status = (r, extra = {}) => ({ result: r.code, ok: r.ok, found: r.ok, ...extra })
+import { status } from '../lib/result.mjs'
 
 // 找到元素：非真实点击时直接在页面内点击；真实点击返回坐标。
 // target="_blank" 链接的 JS 点击会被弹窗拦截，自动转真实点击。

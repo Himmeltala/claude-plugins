@@ -20,6 +20,12 @@ function sendMsg(obj) { process.stdout.write(JSON.stringify(obj) + '\n') }
 // 消息各自独立处理：同一实例内由实例队列串行，不同实例并行；协议细节交给协议层。
 function startServer() {
   let buffer = ''
+  let shuttingDown = false
+  async function shutdown() {
+    if (shuttingDown) return
+    shuttingDown = true
+    try { await manager.closeProcess() } finally { process.exit(0) }
+  }
   process.stdin.setEncoding('utf8')
   process.stdin.on('data', (chunk) => {
     buffer += chunk
@@ -31,15 +37,16 @@ function startServer() {
       protocol.handleLine(line).then((response) => { if (response) sendMsg(response) })
     }
   })
+  process.stdin.on('end', shutdown)
+  process.stdin.on('error', shutdown)
   process.stdin.resume()
-  process.on('SIGTERM', async () => { await manager.closeProcess(); process.exit(0) })
+  process.on('SIGINT', shutdown)
+  process.on('SIGTERM', shutdown)
 }
 
 // 作为入口运行时才接管 stdio；被测试导入时不启动服务。
 const entryPath = process.argv[1] ? path.resolve(process.argv[1]) : ''
 if (entryPath === fileURLToPath(import.meta.url)) startServer()
 
-// 测试与外部脚本依赖的稳定导出。
+// 测试依赖的稳定导出。
 export { registry, callTool }
-export { isPortFreeAll, resolveInstanceId } from './core/config.mjs'
-export { annotateMarks, planCrop, symbols, status } from './lib/marks.mjs'

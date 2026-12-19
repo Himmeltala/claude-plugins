@@ -6,7 +6,6 @@ import process from 'node:process'
 import {
   CHROMIUM, PLUGIN_VERSION, TESSERACT, resolveInstanceId,
 } from '../core/config.mjs'
-import { imageText } from '../lib/ocr.mjs'
 
 export function createLifecycleTools(manager, { storage }) {
   async function launch(args = {}) {
@@ -74,5 +73,5 @@ export function createLifecycleTools(manager, { storage }) {
     }
   }
 
-  return { launch, close, info, imageText }
+  return { launch, close, info }
 }

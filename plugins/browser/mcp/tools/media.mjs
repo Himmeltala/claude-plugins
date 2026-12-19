@@ -259,5 +259,5 @@ export function createMediaTools(manager) {
     return { ok: true, path: shot.path, rect: shot.rect, text: ocr.text, chars: ocr.chars, lang: ocr.lang }
   }
 
-  return { screenshot, screenshotMarked, screenshotElement, saveImage, pageToPdf, ocrElement }
+  return { screenshot, screenshotMarked, screenshotElement, saveImage, pageToPdf, ocrElement, imageText }
 }

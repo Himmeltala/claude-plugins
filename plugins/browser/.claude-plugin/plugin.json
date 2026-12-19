@@ -1,7 +1,7 @@
 {
   "name": "browser",
   "version": "0.7.0",
-  "description": "浏览器 MCP：启动 Chromium（可选有头或无头），导航、点击与操作校验、悬停、键盘、多态等待、截图、PDF、登录态、iframe、下载、弹窗、控制台等通用页面能力；附淘宝搜索与详情核验 CLI 及技能。",
+  "description": "浏览器 MCP：启动 Chromium（可选有头或无头），导航、点击与操作校验、悬停、键盘、多态等待、截图、PDF、登录态、iframe、下载、弹窗、控制台等通用页面能力。",
   "author": {
     "name": "Himmeltala"
   },
@@ -11,8 +11,7 @@
     "browser",
     "chromium",
     "mcp",
-    "automation",
-    "taobao"
+    "automation"
   ],
   "license": "UNLICENSED"
 }

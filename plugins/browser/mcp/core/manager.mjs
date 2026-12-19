@@ -1,5 +1,5 @@
-// 浏览器进程与实例生命周期的唯一所有者。
-// 持有可变状态，对外只通过方法访问；工具模块按依赖注入拿到本对象。
+// 浏览器进程、CDP 连接与实例生命周期的唯一所有者。
+// 持有可变状态；工具模块按依赖注入拿到本对象，不直接持有进程或 WebSocket。
 
 import { spawn } from 'node:child_process'
 import fsp from 'node:fs/promises'

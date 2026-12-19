@@ -1,6 +1,6 @@
 # browser
 
-通用浏览器插件：Chromium MCP（可选有头/无头）与站点 CLI/技能，不绑定具体系统或前端框架。
+通用浏览器插件：Chromium MCP（可选有头或无头）与技能，不绑定具体系统或前端框架。
 
 ## 组件
 
@@ -11,7 +11,7 @@
 
 ## 安装
 
-依赖 Node.js 22 及以上（MCP 与站点 CLI 使用内置 WebSocket/fetch）与 Chromium；OCR 另需 tesseract 与中文语言包。
+依赖 Node.js 22 及以上（MCP 使用内置 WebSocket/fetch）与 Chromium；OCR 另需 tesseract 与中文语言包。
 
 ```bash
 command -v node chromium
@@ -39,6 +39,7 @@ mcp/
   lib/
     marks.mjs               截图标注的纯计算
     ocr.mjs                 tesseract 调用
+    result.mjs              工具结果归一
   tools/
     index.mjs               能力模块装配与按实例分发
     navigation.mjs          导航、等待、按键、滚动
@@ -53,7 +54,7 @@ mcp/
     definitions/            各工具的协议 schema
 ```
 
-依赖方向：`tools → core`，工具只通过 manager 方法与实例状态交互，不直接持有进程或 WebSocket。
+依赖方向：`tools → core` 与 `tools → lib`，工具不直接持有进程或 WebSocket。
 
 ## 实例与并发
 
@@ -128,16 +129,6 @@ mcp/
 - 表单登录后用 `browser_save_storage` 保存 Cookie、localStorage、sessionStorage；下次 `browser_load_storage` 或 `browser_launch({ storage })` 恢复。
 - `browser_close({ instanceId, saveStorage })` 可在关闭前保存。
 - 存储操作只作用于所传实例；只给 token 常缺角色与菜单，键值以前端实际存储为准。
-
-### 站点 CLI 与技能
-
-通用操作留在 MCP；单个站点有专属数据结构和风控时，用站点描述符 + 技能说明，避免把站点细节堆进 MCP。站点通过 `cli/sites/index.mjs` 注册；新增站点只加适配器文件与一条注册项，`cli/site.mjs` 与驱动不用改。
-
-| 站点 | CLI | 技能 |
-|---|---|---|
-| 淘宝/天猫 | `cli/site.mjs taobao`：`status`、`search`、`item`；读页面内嵌 SKU 与 `skuId` 准价 | `skills/taobao-shopping` |
-
-CLI 连接正在运行的 MCP 浏览器调试端口（默认 `BROWSER_PORT` 或 9444），不自己启动浏览器。需要 Node 22+ 的内置 WebSocket。人机验证由用户在可见窗口完成，CLI 遇到验证以退出码 3 停止。
 
 ### 其他约定
 

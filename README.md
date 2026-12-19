@@ -12,7 +12,7 @@ Claude Code 插件市场。八个插件，覆盖规范约束、版本控制、�
 | [`session-title`](plugins/session-title/README.md) | 会话标题：在后台按对话内容重新概括并经钩子回填；用户 `/rename` 过的会话自动停手 |
 | [`office`](plugins/office/README.md) | Word、Excel 与 PDF 命令行工具：结构检查、整篇生成、Markdown 转 docx、占位符与表格填充、模板写行与局部写入、PDF 按页转 Markdown |
 | [`database`](plugins/database/README.md) | MySQL 与虚谷数据库命令行工具：查询、建表、改表、表字段与 schema 查看；连接走参数、配置文件或环境变量；查询结果默认按列脱敏 |
-| [`browser`](plugins/browser/README.md) | 无头浏览器 MCP：Chromium 导航、点击、输入、下拉、翻页、等待、截图、滚动、上传与登录态注入 |
+| [`browser`](plugins/browser/README.md) | 浏览器 MCP（无头或有头）：Chromium 导航、点击、输入、下拉、翻页、等待、截图、滚动、上传与登录态注入 |
 | [`remote-access`](plugins/remote-access/README.md) | Linux 与 Windows 远程连接 MCP：SSH 命令、后台长任务、服务与计划任务、SCP/SMB 文件传输、端口探测与 RDP 提示；密码不回显 |
 
 每个插件目录下的 `README.md` 统一按「组件、安装、使用」组织，工具细节与边界写在后半段。

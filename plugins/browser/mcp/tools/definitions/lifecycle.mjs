@@ -44,21 +44,5 @@ export function lifecycleDefinitions(tools) {
       inputSchema: { type: 'object', properties: {} },
       run: () => tools.info(),
     },
-    {
-      name: 'browser_image_text',
-      description: '用本机 tesseract 识别本地图片文字，返回纯文本；不需要浏览器实例，只出文字，不描述布局与图形',
-      scope: 'global',
-      queue: false,
-      inputSchema: {
-        type: 'object',
-        properties: {
-          path: { type: 'string', description: '本地图片路径' },
-          lang: { type: 'string', description: '识别语言，默认 chi_sim+eng' },
-          psm: { type: 'number', description: 'tesseract 页面分割模式，透传 --psm' },
-        },
-        required: ['path'],
-      },
-      run: (_inst, args) => tools.imageText(args),
-    },
   ]
 }

@@ -29,8 +29,3 @@ export function planCrop(found, margin) {
   const y = Math.max(0, Math.min(...ys))
   return { x, y, width: Math.max(...xe) - x, height: Math.max(...ye) - y, scale: 1 }
 }
-
-// 操作结果统一带 ok / found；页面脚本直接给出 code 与 ok，result 保留原取值。
-export function status(r, extra = {}) {
-  return { result: r.code, ok: r.ok, found: r.ok, ...extra }
-}
